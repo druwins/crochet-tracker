@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 270" fill="none" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c25e44"/>
+    </marker>
+    <marker id="arrow-sage" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5f7d65"/>
+    </marker>
+    <marker id="arrow-ink" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#26201c"/>
+    </marker>
+  </defs>
+  <rect width="640" height="270" rx="14" fill="#f6f0e6"/>
+  <g>
+    <rect x="14.0" y="14" width="300.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="33.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="33.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">1</text>
+    <g transform="translate(14.0, 14)">
+
+      <rect x="64" y="84" width="24" height="92" rx="8" fill="#efe4d4" stroke="#26201c" stroke-width="2.2"/>
+      <rect x="196" y="84" width="24" height="92" rx="8" fill="#efe4d4" stroke="#26201c" stroke-width="2.2"/>
+  <g transform="translate(96, 126) rotate(0)">
+    <path d="M 0 0 C -3 -6, 6 -10, 12 -5 C 14 -3, 12 2, 16 2 L 118 3 C 122 3, 122 11, 118 11 L 12 10 C 3 10, -4 5, 0 0 Z" fill="#d4a373" stroke="#26201c" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M 24 6.5 L 110 7" stroke="#b07d4f" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  </g>
+      <rect x="130" y="84" width="26" height="92" rx="8" fill="#b8ccb9" stroke="#26201c" stroke-width="2.6"/>
+  <path d="M 178 106 C 164 82, 122 82, 108 108" stroke="#c25e44" stroke-width="2.6" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+      <text x="143" y="70" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="800" fill="#5f7d65">Post pushed forward</text>
+    </g>
+    <text x="164.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Front Post (hook behind post)</text>
+  </g>
+  <g>
+    <rect x="326.0" y="14" width="300.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="345.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="345.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">2</text>
+    <g transform="translate(326.0, 14)">
+
+      <rect x="64" y="84" width="24" height="92" rx="8" fill="#efe4d4" stroke="#26201c" stroke-width="2.2"/>
+      <rect x="130" y="84" width="26" height="92" rx="8" fill="#b8ccb9" stroke="#26201c" stroke-width="2.6"/>
+      <rect x="196" y="84" width="24" height="92" rx="8" fill="#efe4d4" stroke="#26201c" stroke-width="2.2"/>
+  <g transform="translate(96, 126) rotate(0)">
+    <path d="M 0 0 C -3 -6, 6 -10, 12 -5 C 14 -3, 12 2, 16 2 L 118 3 C 122 3, 122 11, 118 11 L 12 10 C 3 10, -4 5, 0 0 Z" fill="#d4a373" stroke="#26201c" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M 24 6.5 L 110 7" stroke="#b07d4f" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  </g>
+  <path d="M 178 156 C 164 180, 122 180, 108 154" stroke="#c25e44" stroke-width="2.6" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+      <text x="143" y="70" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="800" fill="#5f7d65">Post pushed back</text>
+    </g>
+    <text x="476.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Back Post (hook in front of post)</text>
+  </g>
+</svg>

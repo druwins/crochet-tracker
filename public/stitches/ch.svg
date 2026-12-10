@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 270" fill="none" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c25e44"/>
+    </marker>
+    <marker id="arrow-sage" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5f7d65"/>
+    </marker>
+    <marker id="arrow-ink" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#26201c"/>
+    </marker>
+  </defs>
+  <rect width="640" height="270" rx="14" fill="#f6f0e6"/>
+  <g>
+    <rect x="14.0" y="14" width="196.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="33.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="33.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">1</text>
+    <g transform="translate(14.0, 14)">
+
+  <path d="M 36 160 C 56 150, 74 128, 84 106 C 92 86, 118 86, 114 114 C 110 138, 80 144, 72 126" stroke="#26201c" stroke-width="12.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 36 160 C 56 150, 74 128, 84 106 C 92 86, 118 86, 114 114 C 110 138, 80 144, 72 126" stroke="#efe4d4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(68, 108) rotate(-16)">
+    <path d="M 0 0 C -3 -6, 6 -10, 12 -5 C 14 -3, 12 2, 16 2 L 92 3 C 96 3, 96 11, 92 11 L 12 10 C 3 10, -4 5, 0 0 Z" fill="#d4a373" stroke="#26201c" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M 24 6.5 L 84 7" stroke="#b07d4f" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  </g>
+  <path d="M 54 68 C 72 62, 86 78, 82 104" stroke="#26201c" stroke-width="12.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 54 68 C 72 62, 86 78, 82 104" stroke="#e9b09e" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 46 82 C 52 54, 86 52, 92 78" stroke="#c25e44" stroke-width="2.6" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+    </g>
+    <text x="112.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Yarn over hook</text>
+  </g>
+  <g>
+    <rect x="222.0" y="14" width="196.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="241.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="241.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">2</text>
+    <g transform="translate(222.0, 14)">
+
+  <path d="M 32 162 C 56 150, 72 132, 82 110 C 92 90, 116 94, 110 120 C 102 142, 74 142, 68 124" stroke="#26201c" stroke-width="12.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 32 162 C 56 150, 72 132, 82 110 C 92 90, 116 94, 110 120 C 102 142, 74 142, 68 124" stroke="#efe4d4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(56, 110) rotate(-12)">
+    <path d="M 0 0 C -3 -6, 6 -10, 12 -5 C 14 -3, 12 2, 16 2 L 96 3 C 100 3, 100 11, 96 11 L 12 10 C 3 10, -4 5, 0 0 Z" fill="#d4a373" stroke="#26201c" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M 24 6.5 L 88 7" stroke="#b07d4f" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  </g>
+  <path d="M 52 105 C 62 96, 76 102, 74 116" stroke="#26201c" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 52 105 C 62 96, 76 102, 74 116" stroke="#e9b09e" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 122 86 C 98 76, 72 82, 48 100" stroke="#c25e44" stroke-width="2.6" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+    </g>
+    <text x="320.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Pull through loop</text>
+  </g>
+  <g>
+    <rect x="430.0" y="14" width="196.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="449.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="449.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">3</text>
+    <g transform="translate(430.0, 14)">
+      <path d="M 30 122 C 38 102, 56 102, 60 118 C 56 134, 38 134, 30 122 Z" fill="#efe4d4" stroke="#26201c" stroke-width="2.3"/>
+      <path d="M 38 118 L 52 118" stroke="#26201c" stroke-width="1.6" opacity="0.45"/>
+      <path d="M 56 122 C 64 102, 82 102, 86 118 C 82 134, 64 134, 56 122 Z" fill="#efe4d4" stroke="#26201c" stroke-width="2.3"/>
+      <path d="M 64 118 L 78 118" stroke="#26201c" stroke-width="1.6" opacity="0.45"/>
+      <path d="M 82 122 C 90 102, 108 102, 112 118 C 108 134, 90 134, 82 122 Z" fill="#efe4d4" stroke="#26201c" stroke-width="2.3"/>
+      <path d="M 90 118 L 104 118" stroke="#26201c" stroke-width="1.6" opacity="0.45"/>
+      <path d="M 108 122 C 116 102, 134 102, 138 118 C 134 134, 116 134, 108 122 Z" fill="#efe4d4" stroke="#26201c" stroke-width="2.3"/>
+      <path d="M 116 118 L 130 118" stroke="#26201c" stroke-width="1.6" opacity="0.45"/>
+
+  <g transform="translate(128, 110) rotate(-24)">
+    <path d="M 0 0 C -3 -6, 6 -10, 12 -5 C 14 -3, 12 2, 16 2 L 56 3 C 60 3, 60 11, 56 11 L 12 10 C 3 10, -4 5, 0 0 Z" fill="#d4a373" stroke="#26201c" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M 24 6.5 L 48 7" stroke="#b07d4f" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  </g>
+      <circle cx="134" cy="117" r="7" fill="none" stroke="#26201c" stroke-width="6.5"/>
+      <circle cx="134" cy="117" r="7" fill="none" stroke="#e9b09e" stroke-width="3.2"/>
+    </g>
+    <text x="528.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Interlocking chain V’s</text>
+  </g>
+</svg>

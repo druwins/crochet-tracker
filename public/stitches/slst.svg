@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 270" fill="none" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c25e44"/>
+    </marker>
+    <marker id="arrow-sage" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5f7d65"/>
+    </marker>
+    <marker id="arrow-ink" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#26201c"/>
+    </marker>
+  </defs>
+  <rect width="640" height="270" rx="14" fill="#f6f0e6"/>
+  <g>
+    <rect x="14.0" y="14" width="300.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="33.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="33.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">1</text>
+    <g transform="translate(14.0, 14)">
+
+      <rect x="52" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 54 148 Q 68 140, 82 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="88" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 90 148 Q 104 140, 118 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="124" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 126 148 Q 140 140, 154 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="160" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 162 148 Q 176 140, 190 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="196" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 198 148 Q 212 140, 226 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+
+  <g transform="translate(108, 142) rotate(-16)">
+    <path d="M 0 0 C -3 -6, 6 -10, 12 -5 C 14 -3, 12 2, 16 2 L 112 3 C 116 3, 116 11, 112 11 L 12 10 C 3 10, -4 5, 0 0 Z" fill="#d4a373" stroke="#26201c" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M 24 6.5 L 104 7" stroke="#b07d4f" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  </g>
+      <ellipse cx="152" cy="134" rx="6.5" ry="15" fill="none" stroke="#26201c" stroke-width="8.5"/>
+      <ellipse cx="152" cy="134" rx="6.5" ry="15" fill="none" stroke="#efe4d4" stroke-width="4.5"/>
+  <path d="M 96 102 C 106 118, 114 134, 106 146" stroke="#26201c" stroke-width="11.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 96 102 C 106 118, 114 134, 106 146" stroke="#e9b09e" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 84 106 C 92 84, 120 88, 118 116" stroke="#c25e44" stroke-width="2.6" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+    </g>
+    <text x="164.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Insert & yarn over</text>
+  </g>
+  <g>
+    <rect x="326.0" y="14" width="300.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="345.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="345.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">2</text>
+    <g transform="translate(326.0, 14)">
+
+      <rect x="52" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 54 148 Q 68 140, 82 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="88" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 90 148 Q 104 140, 118 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="124" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 126 148 Q 140 140, 154 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="160" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 162 148 Q 176 140, 190 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="196" y="148" width="32" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 198 148 Q 212 140, 226 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+
+      <path d="M 102 146 C 118 134, 146 134, 162 146" stroke="#26201c" stroke-width="11" stroke-linecap="round"/>
+      <path d="M 102 146 C 118 134, 146 134, 162 146" stroke="#b8ccb9" stroke-width="7" stroke-linecap="round"/>
+  <g transform="translate(76, 118) rotate(-10)">
+    <path d="M 0 0 C -3 -6, 6 -10, 12 -5 C 14 -3, 12 2, 16 2 L 106 3 C 110 3, 110 11, 106 11 L 12 10 C 3 10, -4 5, 0 0 Z" fill="#d4a373" stroke="#26201c" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M 24 6.5 L 98 7" stroke="#b07d4f" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  </g>
+      <ellipse cx="112" cy="116" rx="6.5" ry="15" fill="none" stroke="#26201c" stroke-width="8.5"/>
+      <ellipse cx="112" cy="116" rx="6.5" ry="15" fill="none" stroke="#e9b09e" stroke-width="4.5"/>
+  <path d="M 190 96 C 154 78, 118 82, 82 104" stroke="#c25e44" stroke-width="2.6" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+    </g>
+    <text x="476.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Pull through stitch & loop</text>
+  </g>
+</svg>

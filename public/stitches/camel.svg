@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 270" fill="none" role="img">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c25e44"/>
+    </marker>
+    <marker id="arrow-sage" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5f7d65"/>
+    </marker>
+    <marker id="arrow-ink" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#26201c"/>
+    </marker>
+  </defs>
+  <rect width="640" height="270" rx="14" fill="#f6f0e6"/>
+  <g>
+    <rect x="14.0" y="14" width="196.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="33.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="33.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">1</text>
+    <g transform="translate(14.0, 14)">
+
+      <rect x="30" y="148" width="38" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 32 148 Q 49 140, 66 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="72" y="148" width="38" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 74 148 Q 91 140, 108 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="114" y="148" width="38" height="34" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 116 148 Q 133 140, 150 148" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+
+      <path d="M 38 148 Q 52 134, 66 148" stroke="#26201c" stroke-width="2.4" fill="#dfd0ba"/>
+      <path d="M 80 148 Q 94 134, 108 148" stroke="#26201c" stroke-width="2.4" fill="#dfd0ba"/>
+      <path d="M 40 164 Q 52 156, 64 164" stroke="#5f7d65" stroke-width="6" stroke-linecap="round"/>
+      <path d="M 82 164 Q 94 156, 106 164" stroke="#5f7d65" stroke-width="6" stroke-linecap="round"/>
+      <path d="M 124 164 Q 136 156, 148 164" stroke="#5f7d65" stroke-width="6" stroke-linecap="round"/>
+  <path d="M 102 104 L 96 150" stroke="#c25e44" stroke-width="2.8" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+      <text x="102" y="96" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="800" fill="#5f7d65">3rd loop</text>
+    </g>
+    <text x="112.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Locate 3rd loop bar</text>
+  </g>
+  <g>
+    <rect x="222.0" y="14" width="196.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="241.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="241.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">2</text>
+    <g transform="translate(222.0, 14)">
+
+      <rect x="30" y="152" width="38" height="30" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 32 152 Q 49 144, 66 152" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="72" y="152" width="38" height="30" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 74 152 Q 91 144, 108 152" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+      <rect x="114" y="152" width="38" height="30" rx="7" fill="#efe4d4" stroke="#26201c" stroke-width="2"/>
+      <path d="M 116 152 Q 133 144, 150 152" stroke="#26201c" stroke-width="2.2" fill="#dfd0ba"/>
+
+      <path d="M 82 164 Q 94 156, 106 164" stroke="#5f7d65" stroke-width="6" stroke-linecap="round"/>
+  <g transform="translate(76, 156) rotate(-34)">
+    <path d="M 0 0 C -3 -6, 6 -10, 12 -5 C 14 -3, 12 2, 16 2 L 94 3 C 98 3, 98 11, 94 11 L 12 10 C 3 10, -4 5, 0 0 Z" fill="#d4a373" stroke="#26201c" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M 24 6.5 L 86 7" stroke="#b07d4f" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+  </g>
+      <ellipse cx="112" cy="134" rx="6.5" ry="15" fill="none" stroke="#26201c" stroke-width="8.5"/>
+      <ellipse cx="112" cy="134" rx="6.5" ry="15" fill="none" stroke="#e9b09e" stroke-width="4.5"/>
+  <path d="M 134 94 C 118 102, 106 116, 96 136" stroke="#c25e44" stroke-width="2.6" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+    </g>
+    <text x="320.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Work hdc in 3rd loop</text>
+  </g>
+  <g>
+    <rect x="430.0" y="14" width="196.0" height="242" rx="12" fill="#ffffff" stroke="#e5dacb" stroke-width="1.5"/>
+    <circle cx="449.0" cy="33" r="11" fill="#c25e44"/>
+    <text x="449.0" y="37.2" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="800" fill="#ffffff">3</text>
+    <g transform="translate(430.0, 14)">
+      <path d="M 32 108 C 42 96, 56 96, 62 108 C 56 120, 42 120, 32 108 Z" fill="#b8ccb9" stroke="#26201c" stroke-width="2.2"/>
+      <path d="M 40 108 L 54 108" stroke="#26201c" stroke-width="1.5" opacity="0.45"/>
+      <path d="M 64 108 C 74 96, 88 96, 94 108 C 88 120, 74 120, 64 108 Z" fill="#b8ccb9" stroke="#26201c" stroke-width="2.2"/>
+      <path d="M 72 108 L 86 108" stroke="#26201c" stroke-width="1.5" opacity="0.45"/>
+      <path d="M 96 108 C 106 96, 120 96, 126 108 C 120 120, 106 120, 96 108 Z" fill="#b8ccb9" stroke="#26201c" stroke-width="2.2"/>
+      <path d="M 104 108 L 118 108" stroke="#26201c" stroke-width="1.5" opacity="0.45"/>
+      <path d="M 128 108 C 138 96, 152 96, 158 108 C 152 120, 138 120, 128 108 Z" fill="#b8ccb9" stroke="#26201c" stroke-width="2.2"/>
+      <path d="M 136 108 L 150 108" stroke="#26201c" stroke-width="1.5" opacity="0.45"/>
+      <path d="M 32 150 C 42 138, 56 138, 62 150 C 56 162, 42 162, 32 150 Z" fill="#efe4d4" stroke="#26201c" stroke-width="2.2"/>
+      <path d="M 40 150 L 54 150" stroke="#26201c" stroke-width="1.5" opacity="0.45"/>
+      <path d="M 64 150 C 74 138, 88 138, 94 150 C 88 162, 74 162, 64 150 Z" fill="#efe4d4" stroke="#26201c" stroke-width="2.2"/>
+      <path d="M 72 150 L 86 150" stroke="#26201c" stroke-width="1.5" opacity="0.45"/>
+      <path d="M 96 150 C 106 138, 120 138, 126 150 C 120 162, 106 162, 96 150 Z" fill="#efe4d4" stroke="#26201c" stroke-width="2.2"/>
+      <path d="M 104 150 L 118 150" stroke="#26201c" stroke-width="1.5" opacity="0.45"/>
+      <path d="M 128 150 C 138 138, 152 138, 158 150 C 152 162, 138 162, 128 150 Z" fill="#efe4d4" stroke="#26201c" stroke-width="2.2"/>
+      <path d="M 136 150 L 150 150" stroke="#26201c" stroke-width="1.5" opacity="0.45"/>
+
+    </g>
+    <text x="528.0" y="243" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#26201c">Knit-like braid ridge</text>
+  </g>
+</svg>

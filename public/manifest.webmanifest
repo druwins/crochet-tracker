@@ -1,0 +1,25 @@
+{
+  "name": "LoopLine — Crochet Round & Pattern Tracker",
+  "short_name": "LoopLine",
+  "description": "Offline-first crochet round counter and PDF/EPUB pattern reader with multi-part project tracking.",
+  "theme_color": "#c25e44",
+  "background_color": "#faf6f0",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "start_url": "./",
+  "scope": "./",
+  "icons": [
+    {
+      "src": "pwa-192x192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "pwa-512x512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,317 @@
+import { describe, expect, it } from 'vitest';
+import { parseCrochetPatternText } from './patternParser';
+
+describe('parseCrochetPatternText', () => {
+  it('parses standard amigurumi rounds with stitch counts and expands ranges', () => {
+    const text = `
+HEAD
+R1: 6 sc in magic ring (6)
+R2: inc x 6 (12)
+R3-5: sc in each st around (12)
+R6: (1 sc, dec) x 4 [8 sts]
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.sections).toHaveLength(1);
+    expect(result.sections[0].name).toBe('Head');
+    expect(result.rounds).toHaveLength(6);
+    expect(result.rounds[0]).toMatchObject({
+      number: 1,
+      label: 'R1',
+      instruction: '6 sc in magic ring',
+      stitchCount: '6',
+    });
+    expect(result.rounds[2]).toMatchObject({
+      number: 3,
+      label: 'R3',
+      instruction: 'sc in each st around',
+      stitchCount: '12',
+      note: 'From R3–5',
+    });
+    expect(result.rounds[4]).toMatchObject({
+      number: 5,
+      label: 'R5',
+      instruction: 'sc in each st around',
+      stitchCount: '12',
+    });
+    expect(result.rounds[5]).toMatchObject({
+      number: 6,
+      label: 'R6',
+      instruction: '(1 sc, dec) x 4',
+      stitchCount: '8 sts',
+    });
+  });
+
+  it('keeps ranges collapsed when expandRanges is false', () => {
+    const text = `Rnd 4-7: sc around (24)`;
+    const result = parseCrochetPatternText(text, { expandRanges: false });
+
+    expect(result.rounds).toHaveLength(1);
+    expect(result.rounds[0]).toMatchObject({
+      number: 4,
+      label: 'Rnd 4–7',
+      instruction: 'sc around',
+      stitchCount: '24',
+    });
+  });
+
+  it('detects multiple part sections and joins multi-line wrapped rounds', () => {
+    const text = `
+BODY
+Row 1: ch 10, sc in 2nd ch from hook
+and across to end (9)
+Row 2: ch 1, turn, sc across (9)
+
+ARMS (make 2)
+1. 6 sc in MR (6)
+2. inc in each st (12)
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.sections.map((s) => s.name)).toEqual(['Body', 'Arms (make 2)']);
+    expect(result.sections[0].rounds).toHaveLength(2);
+    expect(result.sections[0].rounds[0].instruction).toBe(
+      'ch 10, sc in 2nd ch from hook and across to end'
+    );
+    expect(result.sections[1].rounds).toHaveLength(2);
+  });
+
+  it('parses book-style round headers without colons and standalone headers', () => {
+    const text = `
+Round 1  6 sc in magic ring (6)
+Round 2  inc in each st around (12)
+Rounds 3-4  sc in each st around (12)
+Round 5
+(1 sc, dec) x 4 (8)
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.rounds).toHaveLength(5);
+    expect(result.rounds[0]).toMatchObject({
+      number: 1,
+      label: 'Rnd 1',
+      instruction: '6 sc in magic ring',
+      stitchCount: '6',
+    });
+    expect(result.rounds[4]).toMatchObject({
+      number: 5,
+      label: 'Rnd 5',
+      instruction: '(1 sc, dec) x 4',
+      stitchCount: '8',
+    });
+  });
+
+  it('parses ALL-CAPS part headings with yarn/make notes and ignores non-part blocks & photo callouts', () => {
+    const text = `
+YOU WILL NEED
+Fingering weight yarn, 2.5 mm hook, safety eyes
+
+HEAD (in light gray yarn)
+Rnd 1: start 6 sc in a magic ring [6]
+Rnd 2: inc in all 6 st [12]
+
+SHOES (make 2, in pink yarn, using a C-2 / 3 mm crochet hook)
+Rnd 1: skip first ch, sc in next 5 ch [14]
+Rnd 2: inc in next st [20]
+
+ASSEMBLY
+– Sew the ears to the head.
+Rnd 18
+11 st apart
+Rnd 20
+Back side
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.sections.map((s) => s.name)).toEqual(['Head', 'Shoes (make 2)']);
+    expect(result.sections[0].rounds).toHaveLength(2);
+    expect(result.sections[1].rounds).toHaveLength(2);
+    expect(result.rounds).toHaveLength(4);
+  });
+
+  it('preserves between-round instructions without breaking stitch counts or duplicating across expanded ranges', () => {
+    const text = `
+HEAD
+Rnd 1: 6 sc in magic ring [6]
+Rnd 2: inc in all 6 st [12]
+Change to white yarn.
+Rnd 3-5: sc in all 12 st [12]
+Insert 8mm safety eyes between Rnd 3 and Rnd 4, 5 sts apart.
+Stuff the head firmly.
+Rnd 6: dec x 6 [6]
+Fasten off, leaving a long tail for sewing.
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.sections).toHaveLength(1);
+    expect(result.sections[0].name).toBe('Head');
+    expect(result.rounds).toHaveLength(6);
+
+    // Rnd 2 keeps its stitch count and gets the color change as afterNote
+    expect(result.rounds[1]).toMatchObject({
+      label: 'Rnd 2',
+      instruction: 'inc in all 6 st',
+      stitchCount: '12',
+      afterNote: 'Change to white yarn.',
+    });
+
+    // Expanded Rnd 3 and Rnd 4 do NOT get the after-range note; only Rnd 5 does
+    expect(result.rounds[2].afterNote).toBeUndefined();
+    expect(result.rounds[3].afterNote).toBeUndefined();
+    expect(result.rounds[4]).toMatchObject({
+      label: 'Rnd 5',
+      instruction: 'sc in all 12 st',
+      stitchCount: '12',
+      note: 'From Rnd 3–5',
+      afterNote: 'Insert 8mm safety eyes between Rnd 3 and Rnd 4, 5 sts apart.\nStuff the head firmly.',
+    });
+
+    // Finishing instruction attaches to last round without breaking [6]
+    expect(result.rounds[5]).toMatchObject({
+      label: 'Rnd 6',
+      instruction: 'dec x 6',
+      stitchCount: '6',
+      afterNote: 'Fasten off, leaving a long tail for sewing.',
+    });
+  });
+
+  it('preserves between-round instructions separated by blank lines', () => {
+    const text = `
+R1: 6 sc in magic ring (6)
+R2: inc x 6 (12)
+
+Switch to pink yarn and work the next round in BLO.
+
+R3: sc around (12)
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.rounds).toHaveLength(3);
+    expect(result.rounds[1]).toMatchObject({
+      label: 'R2',
+      instruction: 'inc x 6',
+      stitchCount: '12',
+      afterNote: 'Switch to pink yarn and work the next round in BLO.',
+    });
+    expect(result.rounds[2]).toMatchObject({
+      label: 'R3',
+      instruction: 'sc around',
+      stitchCount: '12',
+    });
+  });
+
+  it('does not turn wrapped round references or numbered prose steps into bogus rounds', () => {
+    const text = `
+HEAD
+Rnd 14: (2 sc, dec) x 6 (18)
+Insert the safety eyes between
+Rnd 8 and Rnd 9, 6 stitches apart.
+Rnd 15: (1 sc, dec) x 6 (12)
+Insert safety eyes between Rnd 6 and
+Rnd 7.
+1. Stuff the head firmly with fiberfill.
+2. Fasten off and leave a long tail.
+Rnd 16: dec x 6 (6)
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.rounds.map((r) => r.label)).toEqual(['Rnd 14', 'Rnd 15', 'Rnd 16']);
+    expect(result.rounds[0]).toMatchObject({
+      label: 'Rnd 14',
+      instruction: '(2 sc, dec) x 6',
+      stitchCount: '18',
+      afterNote: 'Insert the safety eyes between Rnd 8 and Rnd 9, 6 stitches apart.',
+    });
+    expect(result.rounds[1]).toMatchObject({
+      label: 'Rnd 15',
+      instruction: '(1 sc, dec) x 6',
+      stitchCount: '12',
+      afterNote:
+        'Insert safety eyes between Rnd 6 and Rnd 7.\n1. Stuff the head firmly with fiberfill.\n2. Fasten off and leave a long tail.',
+    });
+  });
+
+  it('does not misclassify heading-like instructions as new part sections', () => {
+    const text = `
+BODY
+Rnd 1: 6 sc in MR (6)
+Color change:
+With white yarn:
+Rnd 2: inc x 6 (12)
+STUFF FIRMLY
+Rnd 3: sc around (12)
+Fasten Off
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.sections).toHaveLength(1);
+    expect(result.sections[0].name).toBe('Body');
+    expect(result.rounds).toHaveLength(3);
+    expect(result.rounds[0].afterNote).toBe('Color change: With white yarn:');
+    expect(result.rounds[1].afterNote).toBe('STUFF FIRMLY');
+    expect(result.rounds[2].afterNote).toBe('Fasten Off');
+  });
+
+  it('captures pre-round setup instructions as beforeNote while ignoring pattern metadata', () => {
+    const text = `
+COZY BEAR
+Hook: 3.5 mm | Yarn: Worsted cotton
+Copyright 2026 Studio
+
+SHOES (make 2)
+Start with pink yarn. Make a foundation chain of 7 ch.
+Rnd 1: skip first ch, sc in next 5 ch, 3 sc in last ch, sc in next 4 ch, inc [14]
+Rnd 2: inc in next st [20]
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.sections).toHaveLength(1);
+    expect(result.sections[0].name).toBe('Shoes (make 2)');
+    expect(result.rounds[0]).toMatchObject({
+      label: 'Rnd 1',
+      stitchCount: '14',
+      beforeNote: 'Start with pink yarn. Make a foundation chain of 7 ch.',
+    });
+  });
+
+  it('splits inline finishing notes after a stitch count and handles rounds without stitch counts', () => {
+    const text = `
+R1: 6 sc in magic ring
+R2: inc in each st around
+Change to blue yarn.
+R3: (1 sc, inc) x 6 (18)
+R4: dec x 9 (9). Fasten off, leaving a long tail for sewing.
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.rounds).toHaveLength(4);
+    expect(result.rounds[1]).toMatchObject({
+      label: 'R2',
+      instruction: 'inc in each st around',
+      afterNote: 'Change to blue yarn.',
+    });
+    expect(result.rounds[3]).toMatchObject({
+      label: 'R4',
+      instruction: 'dec x 9',
+      stitchCount: '9',
+      afterNote: 'Fasten off, leaving a long tail for sewing.',
+    });
+  });
+
+  it('still joins genuine multi-line wrapped rounds containing mid-round color changes', () => {
+    const text = `
+Rnd 12: sc in next 6 st,
+change to white yarn, sc in next 6 st [12]
+Rnd 13: sc in all 12 st [12]
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(result.rounds).toHaveLength(2);
+    expect(result.rounds[0]).toMatchObject({
+      label: 'Rnd 12',
+      instruction: 'sc in next 6 st, change to white yarn, sc in next 6 st',
+      stitchCount: '12',
+    });
+    expect(result.rounds[0].afterNote).toBeUndefined();
+  });
+});
