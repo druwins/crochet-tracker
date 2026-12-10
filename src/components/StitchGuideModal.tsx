@@ -61,7 +61,7 @@ export const StitchGuideModal: React.FC<StitchGuideModalProps> = ({
     <ModalDialog
       open={open}
       title="Stitch Guide"
-      subtitle="Offline stitch & technique diagrams"
+      subtitle="Quick offline stitch & technique reference"
       onClose={onClose}
     >
       <div className="stitch-guide-stack">
@@ -120,14 +120,6 @@ export const StitchGuideModal: React.FC<StitchGuideModalProps> = ({
 
                   {isOpen && (
                     <div className="stitch-card-content">
-                      <div className="stitch-diagram-stage">
-                        <img
-                          src={`${import.meta.env.BASE_URL}${item.image.replace(/^\/+/, '')}`}
-                          alt={`${item.name} diagram`}
-                          className="stitch-diagram-img"
-                          loading="lazy"
-                        />
-                      </div>
                       <div className="stitch-card-prose">
                         {item.paragraphs.map((p, idx) => (
                           <p key={idx}>{p}</p>

@@ -2445,24 +2445,7 @@ button {
   padding: 0 14px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.stitch-diagram-stage {
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background: #f6f0e6;
-}
-
-.stitch-diagram-img {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: 300px;
-  object-fit: contain;
+  gap: 10px;
 }
 
 .stitch-card-prose {
