@@ -17,7 +17,9 @@ import {
   getPartActivePieceNumber,
   getPartCompletedRepeats,
   getPartRepeatCount,
+  getRoundStepUnit,
   isPartCompleted,
+  parseStitchCountDisplay,
   type CrochetProject,
   type ProjectPart,
 } from '../types';
@@ -126,6 +128,30 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
       ? Math.min(100, Math.round((Math.min(activePart.currentRound, totalRounds) / totalRounds) * 100))
       : 0;
   const matchedStitches = currentStep ? findMatchingStitches(currentStep.instruction) : [];
+  const stepUnitLabel = getRoundStepUnit(currentStep?.label);
+  const parsedStitchTotal = parseStitchCountDisplay(currentStep?.stitchCount);
+  const prevParsedStitchTotal = parseStitchCountDisplay(prevStep?.stitchCount);
+  const targetStitchNumber =
+    parsedStitchTotal?.numeric !== undefined && parsedStitchTotal.numeric > 0
+      ? parsedStitchTotal.numeric
+      : undefined;
+  const stitchCountDelta =
+    targetStitchNumber !== undefined &&
+    prevParsedStitchTotal?.numeric !== undefined &&
+    prevParsedStitchTotal.numeric > 0
+      ? targetStitchNumber - prevParsedStitchTotal.numeric
+      : null;
+  const stitchTargetReached =
+    targetStitchNumber !== undefined && activePart.stitchCounter === targetStitchNumber;
+  const stitchTargetExceeded =
+    targetStitchNumber !== undefined && activePart.stitchCounter > targetStitchNumber;
+  const stitchCounterPct =
+    targetStitchNumber !== undefined && activePart.stitchCounter > 0
+      ? Math.min(100, Math.round((activePart.stitchCounter / targetStitchNumber) * 100))
+      : 0;
+  const stitchFeatureAriaLabel = parsedStitchTotal
+    ? `Total in ${stepUnitLabel}: ${parsedStitchTotal.value}${parsedStitchTotal.unit ? ` ${parsedStitchTotal.unit}` : ''}`
+    : undefined;
 
   const triggerAdvanceAnimation = (target: 'primary' | 'secondary' = 'primary') => {
     setStepAnim((prev) => ({ key: (prev?.key ?? 0) + 1, dir: 'next' }));
@@ -400,9 +426,6 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
                 of {totalRounds} · {progressPct}%
               </span>
             )}
-            {currentStep?.stitchCount && (
-              <span className="focus-stitch-badge">{currentStep.stitchCount}</span>
-            )}
           </div>
 
           {totalRounds > 0 && (
@@ -509,6 +532,68 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
                   )}
 
                   <p className="focus-instruction-text">{currentStep.instruction}</p>
+
+                  {parsedStitchTotal && (
+                    <div
+                      className={`focus-stitch-feature ${stitchTargetReached ? 'is-target-reached' : ''} ${stitchTargetExceeded ? 'is-target-exceeded' : ''}`}
+                      aria-label={stitchFeatureAriaLabel}
+                    >
+                      <div className="focus-stitch-feature-row">
+                        <div className="focus-stitch-feature-main">
+                          <span
+                            className={`focus-stitch-feature-value ${parsedStitchTotal.unit === null ? 'is-text-value' : ''}`}
+                          >
+                            {parsedStitchTotal.value}
+                          </span>
+                          <div className="focus-stitch-feature-copy">
+                            {parsedStitchTotal.unit && (
+                              <span className="focus-stitch-feature-unit">
+                                {parsedStitchTotal.unit}
+                              </span>
+                            )}
+                            <span className="focus-stitch-feature-context">
+                              Total in {stepUnitLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        {((stitchCountDelta !== null && stitchCountDelta !== 0) ||
+                          (targetStitchNumber !== undefined && activePart.stitchCounter > 0)) && (
+                          <div className="focus-stitch-feature-aside">
+                            {stitchCountDelta !== null && stitchCountDelta !== 0 && (
+                              <span
+                                className={`focus-stitch-delta ${stitchCountDelta > 0 ? 'is-inc' : 'is-dec'}`}
+                                title={`${stitchCountDelta > 0 ? '+' : ''}${stitchCountDelta} compared to ${prevStep?.label ?? 'previous'}`}
+                              >
+                                {stitchCountDelta > 0
+                                  ? `+${stitchCountDelta}`
+                                  : `−${Math.abs(stitchCountDelta)}`}
+                              </span>
+                            )}
+                            {targetStitchNumber !== undefined && activePart.stitchCounter > 0 && (
+                              <span className="focus-stitch-live-tally">
+                                {stitchTargetReached && (
+                                  <Check size={13} strokeWidth={3} aria-hidden="true" />
+                                )}
+                                <span>
+                                  {activePart.stitchCounter}/{targetStitchNumber}
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {targetStitchNumber !== undefined && activePart.stitchCounter > 0 && (
+                        <div className="focus-stitch-feature-bar" aria-hidden="true">
+                          <div
+                            className="focus-stitch-feature-bar-fill"
+                            style={{ width: `${stitchCounterPct}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {currentStep.note && <p className="focus-step-note">{currentStep.note}</p>}
 
@@ -797,17 +882,31 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
               <span>Prev</span>
             </button>
 
-            <div className="focus-stitch-counter" role="group" aria-label="Stitch counter">
+            <div
+              className={`focus-stitch-counter ${stitchTargetReached ? 'is-target-reached' : ''} ${stitchTargetExceeded ? 'is-target-exceeded' : ''}`}
+              role="group"
+              aria-label="Stitch counter"
+            >
               <button
                 type="button"
                 className="focus-stitch-tap"
+                aria-label={
+                  targetStitchNumber !== undefined
+                    ? `Increment stitch counter, ${activePart.stitchCounter} of ${targetStitchNumber}`
+                    : `Increment stitch counter, ${activePart.stitchCounter}`
+                }
                 onClick={() => {
                   hapticTap(6);
                   onChangeStitchCounter(activePart.stitchCounter + 1);
                 }}
               >
                 <span className="focus-stitch-tap-label">Stitches</span>
-                <span className="focus-stitch-tap-val">{activePart.stitchCounter}</span>
+                <span className="focus-stitch-tap-val">
+                  {activePart.stitchCounter}
+                  {targetStitchNumber !== undefined && (
+                    <span className="focus-stitch-tap-target">/{targetStitchNumber}</span>
+                  )}
+                </span>
               </button>
               {activePart.stitchCounter > 0 && (
                 <button

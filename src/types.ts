@@ -493,3 +493,53 @@ export function getPartOverallProgressPct(part: ProjectPart): number | null {
   }
   return null;
 }
+
+export interface ParsedStitchCount {
+  raw: string;
+  /** Primary display token, e.g. "24", "18–20", or custom text like "12 sc, 2 ch" */
+  value: string;
+  /** Human-friendly unit label when separated from the value, e.g. "stitches", "stitch", "sc"; null if already embedded in value */
+  unit: string | null;
+  /** Exact numeric total when stitchCount represents a single integer count */
+  numeric?: number;
+}
+
+export function getRoundStepUnit(label?: string): 'row' | 'round' {
+  if (label && /^rows?\b/i.test(label.trim())) {
+    return 'row';
+  }
+  return 'round';
+}
+
+export function parseStitchCountDisplay(raw?: string): ParsedStitchCount | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+
+  const singleMatch = trimmed.match(/^(\d+)\s*([a-zA-Z]+)?$/);
+  if (singleMatch) {
+    const num = parseInt(singleMatch[1], 10);
+    const rawUnit = singleMatch[2]?.trim();
+    const isGenericStitchUnit = !rawUnit || /^(?:sts?|stitches?)$/i.test(rawUnit);
+    return {
+      raw: trimmed,
+      value: singleMatch[1],
+      unit: isGenericStitchUnit ? (num === 1 ? 'stitch' : 'stitches') : rawUnit,
+      numeric: Number.isFinite(num) ? num : undefined,
+    };
+  }
+
+  const rangeMatch = trimmed.match(/^(\d+)\s*[-–—]\s*(\d+)\s*(?:sts?|stitches?)?$/i);
+  if (rangeMatch) {
+    return {
+      raw: trimmed,
+      value: `${rangeMatch[1]}–${rangeMatch[2]}`,
+      unit: 'stitches',
+    };
+  }
+
+  return {
+    raw: trimmed,
+    value: trimmed,
+    unit: null,
+  };
+}

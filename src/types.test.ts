@@ -10,7 +10,9 @@ import {
   getPartRepeatCount,
   getProjectHooks,
   getProjectYarns,
+  getRoundStepUnit,
   isPartCompleted,
+  parseStitchCountDisplay,
   setPartCompletedRepeats,
   togglePartCompleted,
   updatePartRepeatCount,
@@ -216,5 +218,60 @@ describe('project part repeat tracking helpers', () => {
         'a'
       )
     ).toBeNull();
+  });
+});
+
+describe('stitch count display helpers', () => {
+  it('parses numeric and unit stitch counts cleanly', () => {
+    expect(parseStitchCountDisplay(undefined)).toBeNull();
+    expect(parseStitchCountDisplay('   ')).toBeNull();
+    expect(parseStitchCountDisplay('24')).toEqual({
+      raw: '24',
+      value: '24',
+      unit: 'stitches',
+      numeric: 24,
+    });
+    expect(parseStitchCountDisplay('1')).toEqual({
+      raw: '1',
+      value: '1',
+      unit: 'stitch',
+      numeric: 1,
+    });
+    expect(parseStitchCountDisplay('8 sts')).toEqual({
+      raw: '8 sts',
+      value: '8',
+      unit: 'stitches',
+      numeric: 8,
+    });
+    expect(parseStitchCountDisplay('1 st')).toEqual({
+      raw: '1 st',
+      value: '1',
+      unit: 'stitch',
+      numeric: 1,
+    });
+    expect(parseStitchCountDisplay('18 sc')).toEqual({
+      raw: '18 sc',
+      value: '18',
+      unit: 'sc',
+      numeric: 18,
+    });
+    expect(parseStitchCountDisplay('18-20 sts')).toEqual({
+      raw: '18-20 sts',
+      value: '18–20',
+      unit: 'stitches',
+    });
+    expect(parseStitchCountDisplay('12 sc, 2 ch')).toEqual({
+      raw: '12 sc, 2 ch',
+      value: '12 sc, 2 ch',
+      unit: null,
+    });
+  });
+
+  it('distinguishes row labels from round labels', () => {
+    expect(getRoundStepUnit('Row 1')).toBe('row');
+    expect(getRoundStepUnit('Rows 4–6')).toBe('row');
+    expect(getRoundStepUnit('Rnd 3')).toBe('round');
+    expect(getRoundStepUnit('R4')).toBe('round');
+    expect(getRoundStepUnit(undefined)).toBe('round');
   });
 });

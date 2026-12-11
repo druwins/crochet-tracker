@@ -2728,19 +2728,6 @@ button {
   color: var(--focus-text-muted);
 }
 
-.focus-stitch-badge {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--focus-muted);
-  border: 1px solid var(--focus-border-strong);
-  color: var(--focus-text);
-  font-size: 0.92rem;
-  font-weight: 800;
-}
-
 .focus-progress-track {
   height: 5px;
   border-radius: 999px;
@@ -2779,6 +2766,192 @@ button {
   letter-spacing: -0.02em;
   color: var(--focus-text);
   word-break: break-word;
+}
+
+.focus-stitch-feature {
+  align-self: stretch;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--focus-muted);
+  background: color-mix(in srgb, var(--project-accent, var(--accent)) 9%, var(--focus-muted));
+  border: 1.5px solid var(--focus-border-strong);
+  border-color: color-mix(in srgb, var(--project-accent, var(--accent)) 28%, var(--focus-border));
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.focus-stitch-feature-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.focus-stitch-feature-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.focus-stitch-feature-value {
+  font-size: clamp(1.95rem, 6vw, 2.75rem);
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--project-accent, var(--accent));
+}
+
+.focus-stitch-feature-value.is-text-value {
+  font-size: clamp(1.25rem, 4vw, 1.75rem);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
+.focus-stitch-feature-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.focus-stitch-feature-unit {
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--focus-text);
+}
+
+.focus-stitch-feature-context {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--focus-text-muted);
+}
+
+.focus-stitch-feature-aside {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.focus-stitch-delta {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--focus-surface);
+  border: 1px solid var(--focus-border-strong);
+  font-size: 0.82rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--focus-text-muted);
+}
+
+.focus-stitch-delta.is-inc {
+  color: var(--project-accent, var(--accent));
+  border-color: color-mix(in srgb, var(--project-accent, var(--accent)) 35%, var(--focus-border));
+}
+
+.focus-stitch-live-tally {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--focus-surface);
+  border: 1px solid var(--focus-border-strong);
+  font-size: 0.84rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--focus-text);
+}
+
+.focus-stitch-feature-bar {
+  margin-top: 10px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--focus-border);
+  overflow: hidden;
+}
+
+.focus-stitch-feature-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--project-accent, var(--accent));
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+.focus-stitch-feature.is-target-reached {
+  background: var(--done-soft);
+  border-color: var(--done);
+}
+
+.focus-stitch-feature.is-target-reached .focus-stitch-feature-value {
+  color: var(--done);
+}
+
+.focus-stitch-feature.is-target-reached .focus-stitch-live-tally {
+  background: var(--done);
+  border-color: var(--done);
+  color: #ffffff;
+}
+
+.focus-stitch-feature.is-target-reached .focus-stitch-feature-bar-fill {
+  background: var(--done);
+}
+
+.focus-stitch-feature.is-target-exceeded .focus-stitch-live-tally {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.focus-stitch-feature.is-target-exceeded .focus-stitch-feature-bar-fill {
+  background: var(--danger);
+}
+
+.focus-overlay.is-dim .focus-stitch-feature {
+  background: #14100e;
+  border-color: rgba(217, 119, 92, 0.35);
+}
+
+.focus-overlay.is-dim .focus-stitch-feature-value {
+  color: #f0b7a3;
+}
+
+.focus-overlay.is-dim .focus-stitch-delta.is-inc {
+  color: #e4977f;
+  border-color: rgba(217, 119, 92, 0.4);
+}
+
+.focus-overlay.is-dim .focus-stitch-feature-bar {
+  background: #26201c;
+}
+
+.focus-overlay.is-dim .focus-stitch-feature-bar-fill {
+  background: rgba(217, 119, 92, 0.7);
+}
+
+.focus-overlay.is-dim .focus-stitch-feature.is-target-reached {
+  background: #111f16;
+  border-color: rgba(115, 168, 127, 0.5);
+}
+
+.focus-overlay.is-dim .focus-stitch-feature.is-target-reached .focus-stitch-feature-value {
+  color: #8cc298;
+}
+
+.focus-overlay.is-dim .focus-stitch-feature.is-target-reached .focus-stitch-live-tally {
+  background: #1e3b27;
+  border-color: rgba(115, 168, 127, 0.55);
+  color: #c5e6cc;
+}
+
+.focus-overlay.is-dim .focus-stitch-feature.is-target-reached .focus-stitch-feature-bar-fill {
+  background: rgba(115, 168, 127, 0.75);
 }
 
 .focus-step-note {
@@ -2986,6 +3159,33 @@ button {
   border: 1px solid var(--focus-border-strong);
   background: var(--focus-surface);
   overflow: hidden;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.focus-stitch-counter.is-target-reached {
+  border-color: var(--done);
+  background: var(--done-soft);
+}
+
+.focus-stitch-counter.is-target-reached .focus-stitch-tap-val {
+  color: var(--done);
+}
+
+.focus-stitch-counter.is-target-exceeded {
+  border-color: var(--danger);
+}
+
+.focus-stitch-counter.is-target-exceeded .focus-stitch-tap-val {
+  color: var(--danger);
+}
+
+.focus-overlay.is-dim .focus-stitch-counter.is-target-reached {
+  background: #111f16;
+  border-color: rgba(115, 168, 127, 0.5);
+}
+
+.focus-overlay.is-dim .focus-stitch-counter.is-target-reached .focus-stitch-tap-val {
+  color: #8cc298;
 }
 
 .focus-stitch-tap {
@@ -3010,6 +3210,14 @@ button {
 .focus-stitch-tap-val {
   font-size: 1.15rem;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-stitch-tap-target {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--focus-text-muted);
+  margin-left: 1px;
 }
 
 .focus-stitch-reset {
@@ -3074,6 +3282,10 @@ button {
     font-size: clamp(1.45rem, 3.8vw, 2.75rem);
   }
 
+  .focus-stitch-feature-value {
+    font-size: clamp(1.75rem, 3.8vw, 2.5rem);
+  }
+
   .focus-action-pane {
     height: 100%;
     min-height: 0;
@@ -3098,6 +3310,22 @@ button {
   .focus-instruction-text {
     font-size: clamp(1.3rem, 3.4vw, 2.15rem);
     line-height: 1.2;
+  }
+
+  .focus-stitch-feature {
+    padding: 8px 12px;
+  }
+
+  .focus-stitch-feature-value {
+    font-size: clamp(1.45rem, 3vw, 1.95rem);
+  }
+
+  .focus-stitch-feature-unit {
+    font-size: 0.9rem;
+  }
+
+  .focus-stitch-feature-bar {
+    margin-top: 6px;
   }
 
   .focus-pill-btn,
