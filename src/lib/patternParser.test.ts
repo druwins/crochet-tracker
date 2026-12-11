@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCrochetPatternText } from './patternParser';
+import { parseCrochetPatternText, parsePartNameAndRepeat } from './patternParser';
 
 describe('parseCrochetPatternText', () => {
   it('parses standard amigurumi rounds with stitch counts and expands ranges', () => {
@@ -68,7 +68,9 @@ ARMS (make 2)
     `;
     const result = parseCrochetPatternText(text, { expandRanges: true });
 
-    expect(result.sections.map((s) => s.name)).toEqual(['Body', 'Arms (make 2)']);
+    expect(result.sections.map((s) => s.name)).toEqual(['Body', 'Arms']);
+    expect(result.sections[0].repeatCount).toBeUndefined();
+    expect(result.sections[1].repeatCount).toBe(2);
     expect(result.sections[0].rounds).toHaveLength(2);
     expect(result.sections[0].rounds[0].instruction).toBe(
       'ch 10, sc in 2nd ch from hook and across to end'
@@ -123,7 +125,9 @@ Back side
     `;
     const result = parseCrochetPatternText(text, { expandRanges: true });
 
-    expect(result.sections.map((s) => s.name)).toEqual(['Head', 'Shoes (make 2)']);
+    expect(result.sections.map((s) => s.name)).toEqual(['Head', 'Shoes']);
+    expect(result.sections[0].repeatCount).toBeUndefined();
+    expect(result.sections[1].repeatCount).toBe(2);
     expect(result.sections[0].rounds).toHaveLength(2);
     expect(result.sections[1].rounds).toHaveLength(2);
     expect(result.rounds).toHaveLength(4);
@@ -266,7 +270,8 @@ Rnd 2: inc in next st [20]
     const result = parseCrochetPatternText(text, { expandRanges: true });
 
     expect(result.sections).toHaveLength(1);
-    expect(result.sections[0].name).toBe('Shoes (make 2)');
+    expect(result.sections[0].name).toBe('Shoes');
+    expect(result.sections[0].repeatCount).toBe(2);
     expect(result.rounds[0]).toMatchObject({
       label: 'Rnd 1',
       stitchCount: '14',
@@ -313,5 +318,71 @@ Rnd 13: sc in all 12 st [12]
       stitchCount: '12',
     });
     expect(result.rounds[0].afterNote).toBeUndefined();
+  });
+
+  it('detects section repeat counts from headings, pre-round lines, and finishing notes', () => {
+    const text = `
+SUN RAYS (make 6)
+R1: 6 sc in MR (6)
+R2: (1 sc, inc) x 3 (9)
+
+LEGS x2
+R1: 6 sc in MR (6)
+
+Wings (Make two)
+R1: 6 sc in MR (6)
+
+Petals
+Make 8
+R1: 6 sc in MR (6)
+
+Ears
+Make 2 in beige yarn.
+R1: 6 sc in MR (6)
+
+Tail Fin
+R1: 6 sc in MR (6)
+Make a second one the same way.
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(
+      result.sections.map((s) => ({ name: s.name, repeatCount: s.repeatCount }))
+    ).toEqual([
+      { name: 'Sun Rays', repeatCount: 6 },
+      { name: 'Legs', repeatCount: 2 },
+      { name: 'Wings', repeatCount: 2 },
+      { name: 'Petals', repeatCount: 8 },
+      { name: 'Ears', repeatCount: 2 },
+      { name: 'Tail Fin', repeatCount: 2 },
+    ]);
+
+    // Pure count line "Make 8" is consumed cleanly without cluttering beforeNote,
+    // while "Make 2 in beige yarn." is preserved as a beforeNote so yarn color isn't lost.
+    expect(result.sections[3].rounds[0].beforeNote).toBeUndefined();
+    expect(result.sections[4].rounds[0].beforeNote).toBe('Make 2 in beige yarn.');
+    expect(result.sections[5].rounds[0].afterNote).toBe('Make a second one the same way.');
+  });
+
+  it('does not mistake stitch counts like "Make 2 sc" for a section repeat count', () => {
+    const text = `
+HEAD
+Make 2 sc in next st if needed.
+R1: 6 sc in MR (6)
+    `;
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+    expect(result.sections).toHaveLength(1);
+    expect(result.sections[0].repeatCount).toBeUndefined();
+  });
+
+  it('parses user-entered part names with repeat suffixes via parsePartNameAndRepeat', () => {
+    expect(parsePartNameAndRepeat('Sun Rays (make 6)')).toEqual({
+      name: 'Sun Rays',
+      repeatCount: 6,
+    });
+    expect(parsePartNameAndRepeat('Legs x2')).toEqual({ name: 'Legs', repeatCount: 2 });
+    expect(parsePartNameAndRepeat('Arms - make 2')).toEqual({ name: 'Arms', repeatCount: 2 });
+    expect(parsePartNameAndRepeat('Petals 12x')).toEqual({ name: 'Petals', repeatCount: 12 });
+    expect(parsePartNameAndRepeat('Head')).toEqual({ name: 'Head' });
   });
 });

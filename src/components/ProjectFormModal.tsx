@@ -18,8 +18,17 @@ import {
   type PatternRange,
   type YarnEntry,
 } from '../types';
-import { parseCrochetPatternText, type ParsedSection } from '../lib/patternParser';
+import {
+  parseCrochetPatternText,
+  parsePartNameAndRepeat,
+  type ParsedSection,
+} from '../lib/patternParser';
 import type { StartProjectFromLibraryPayload } from './LibraryDocViewer';
+
+export interface ProjectPartSpec {
+  name: string;
+  repeatCount?: number;
+}
 
 export interface ProjectFormValues {
   name: string;
@@ -27,7 +36,7 @@ export interface ProjectFormValues {
   yarns: YarnEntry[];
   notes: string;
   accentColor: string;
-  partNames: string[];
+  partSpecs: ProjectPartSpec[];
   /** Selected existing LibraryDocument id, if choosing from Pattern Library */
   libraryDocId?: string | null;
   /** Optional start page/chapter range within a collection */
@@ -66,7 +75,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   const [notes, setNotes] = useState('');
   const [accentColor, setAccentColor] = useState<string>(ACCENT_PALETTE[0].hex);
   const [partsPreset, setPartsPreset] = useState<'single' | 'amigurumi' | 'custom'>('single');
-  const [customParts, setCustomParts] = useState('Head, Body, Arms');
+  const [customParts, setCustomParts] = useState('Head, Body, Arms x2, Legs x2');
 
   // Pattern source choice: 'library' | 'upload' | 'none'
   const [sourceMode, setSourceMode] = useState<'library' | 'upload'>('upload');
@@ -148,7 +157,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     setNotes('');
     setAccentColor(ACCENT_PALETTE[0].hex);
     setPartsPreset('single');
-    setCustomParts('Head, Body, Arms');
+    setCustomParts('Head, Body, Arms x2, Legs x2');
     setSeededRange(undefined);
     setPdfStartPageInput('');
     setPdfEndPageInput('');
@@ -175,16 +184,21 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     const trimmedName = name.trim();
     if (!trimmedName) return;
 
-    let partNames = ['Main'];
+    let partSpecs: ProjectPartSpec[] = [{ name: 'Main' }];
     if (!editingProject) {
       if (partsPreset === 'amigurumi') {
-        partNames = ['Head', 'Body', 'Arms', 'Legs'];
+        partSpecs = [
+          { name: 'Head' },
+          { name: 'Body' },
+          { name: 'Arms', repeatCount: 2 },
+          { name: 'Legs', repeatCount: 2 },
+        ];
       } else if (partsPreset === 'custom') {
         const split = customParts
           .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
-        partNames = split.length > 0 ? split : ['Main'];
+          .map((s) => parsePartNameAndRepeat(s))
+          .filter((spec) => spec.name.length > 0);
+        partSpecs = split.length > 0 ? split : [{ name: 'Main' }];
       }
     }
 
@@ -232,7 +246,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         yarns: cleanedYarns,
         notes: notes.trim(),
         accentColor,
-        partNames,
+        partSpecs,
         libraryDocId: sourceMode === 'library' && selectedLibraryId ? selectedLibraryId : null,
         patternRange: finalRange,
         file: sourceMode === 'upload' ? selectedFile : null,
@@ -438,9 +452,11 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
                 {autoParsed.sections.length > 1
                   ? ` across ${autoParsed.sections.length} parts (${autoParsed.sections
                       .slice(0, 3)
-                      .map((s) => s.name)
+                      .map((s) => (s.repeatCount && s.repeatCount > 1 ? `${s.name} ×${s.repeatCount}` : s.name))
                       .join(', ')}${autoParsed.sections.length > 3 ? '…' : ''})`
-                  : ''}{' '}
+                  : autoParsed.sections[0]?.repeatCount && autoParsed.sections[0].repeatCount > 1
+                    ? ` (make ${autoParsed.sections[0].repeatCount})`
+                    : ''}{' '}
                 from this spot
               </span>
             </label>
@@ -475,7 +491,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
                 className={`pill-btn ${partsPreset === 'amigurumi' ? 'is-active' : ''}`}
                 onClick={() => setPartsPreset('amigurumi')}
               >
-                Amigurumi (Head, Body, Arms, Legs)
+                Amigurumi (Head, Body, Arms ×2, Legs ×2)
               </button>
               <button
                 type="button"
@@ -491,7 +507,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
                 className="text-input"
                 value={customParts}
                 onChange={(e) => setCustomParts(e.target.value)}
-                placeholder="Head, Body, Ears, Tail"
+                placeholder="Head, Body, Ears x2, Sun Rays x6"
               />
             )}
           </div>

@@ -16,6 +16,10 @@ import {
 import {
   formatFileSize,
   formatSuppliesSummary,
+  getPartActivePieceNumber,
+  getPartOverallProgressPct,
+  getPartRepeatCount,
+  isPartCompleted,
   type CrochetProject,
   type LibraryDocument,
   type ThemePreference,
@@ -194,12 +198,12 @@ export const ProjectsHome: React.FC<ProjectsHomeProps> = ({
                 {projects.map((project) => {
                   const activePart =
                     project.parts.find((p) => p.id === project.activePartId) ?? project.parts[0];
-                  const doneParts = project.parts.filter((p) => p.completed).length;
+                  const doneParts = project.parts.filter((p) => isPartCompleted(p)).length;
                   const totalRounds = activePart?.rounds.length ?? 0;
-                  const pct =
-                    totalRounds > 0
-                      ? Math.min(100, Math.round((activePart.currentRound / totalRounds) * 100))
-                      : null;
+                  const repeatCount = activePart ? getPartRepeatCount(activePart) : 1;
+                  const activePiece = activePart ? getPartActivePieceNumber(activePart) : 1;
+                  const activeDone = activePart ? isPartCompleted(activePart) : false;
+                  const pct = activePart ? getPartOverallProgressPct(activePart) : null;
 
                   return (
                     <button
@@ -240,8 +244,24 @@ export const ProjectsHome: React.FC<ProjectsHomeProps> = ({
                         {activePart && (
                           <div className="project-card-status">
                             <span className="status-part-name">
-                              {activePart.name}: <strong>Round {activePart.currentRound}</strong>
-                              {totalRounds > 0 ? ` / ${totalRounds}` : ''}
+                              {repeatCount > 1 ? (
+                                activeDone ? (
+                                  <>
+                                    {activePart.name}: <strong>All {repeatCount} done</strong>
+                                  </>
+                                ) : (
+                                  <>
+                                    {activePart.name} (#{activePiece}/{repeatCount}):{' '}
+                                    <strong>Round {activePart.currentRound}</strong>
+                                    {totalRounds > 0 ? ` / ${totalRounds}` : ''}
+                                  </>
+                                )
+                              ) : (
+                                <>
+                                  {activePart.name}: <strong>Round {activePart.currentRound}</strong>
+                                  {totalRounds > 0 ? ` / ${totalRounds}` : ''}
+                                </>
+                              )}
                             </span>
                             {project.parts.length > 1 && (
                               <span className="status-parts-summary">

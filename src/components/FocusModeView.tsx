@@ -6,12 +6,21 @@ import {
   Info,
   Minus,
   Moon,
+  Plus,
+  Repeat2,
   RotateCcw,
   RotateCw,
   Sun,
   X,
 } from 'lucide-react';
-import type { CrochetProject, ProjectPart } from '../types';
+import {
+  getPartActivePieceNumber,
+  getPartCompletedRepeats,
+  getPartRepeatCount,
+  isPartCompleted,
+  type CrochetProject,
+  type ProjectPart,
+} from '../types';
 import { findMatchingStitches } from '../data/stitchGuide';
 
 const FOCUS_DIM_STORAGE_KEY = 'loopline-focus-dim';
@@ -26,6 +35,8 @@ interface FocusModeViewProps {
   onChangeRound: (nextRound: number) => void;
   onChangeStitchCounter: (nextCount: number) => void;
   onTogglePartDone: () => void;
+  onCompletePiece: () => void;
+  onSetCompletedRepeats: (nextCompleted: number) => void;
   onOpenStitchGuide?: (stitchId: string) => void;
   onNotify: (message: string) => void;
   toast?: string | null;
@@ -61,6 +72,8 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   onChangeRound,
   onChangeStitchCounter,
   onTogglePartDone,
+  onCompletePiece,
+  onSetCompletedRepeats,
   onOpenStitchGuide,
   onNotify,
   toast,
@@ -69,7 +82,13 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   const enteredFullscreenRef = useRef(false);
   const [dimMode, setDimMode] = useState<boolean>(getSavedDimPreference);
   const [landscapeLocked, setLandscapeLocked] = useState(false);
-  const [pulseKey, setPulseKey] = useState(0);
+  const [stepAnim, setStepAnim] = useState<{ key: number; dir: 'next' | 'prev' } | null>(null);
+  const [burstKey, setBurstKey] = useState(0);
+
+  const repeatCount = getPartRepeatCount(activePart);
+  const completedRepeats = getPartCompletedRepeats(activePart);
+  const activePiece = getPartActivePieceNumber(activePart);
+  const partDone = isPartCompleted(activePart);
 
   const currentIdx = activePart.rounds.findIndex((r) => r.number === activePart.currentRound);
   const resolvedIdx =
@@ -87,7 +106,10 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
       : undefined;
 
   const totalRounds = activePart.rounds.length;
-  const isLastListedRound = totalRounds > 0 && activePart.currentRound === totalRounds;
+  const lastRoundNumber =
+    totalRounds > 0 ? activePart.rounds[totalRounds - 1].number : null;
+  const isLastListedRound = lastRoundNumber !== null && activePart.currentRound === lastRoundNumber;
+  const shouldCompletePieceOnPrimary = repeatCount > 1 && isLastListedRound && !partDone;
   const progressPct =
     totalRounds > 0
       ? Math.min(100, Math.round((Math.min(activePart.currentRound, totalRounds) / totalRounds) * 100))
@@ -108,13 +130,19 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
 
   const handleAdvanceRound = () => {
     hapticTap(16);
-    setPulseKey((k) => k + 1);
+    setStepAnim((prev) => ({ key: (prev?.key ?? 0) + 1, dir: 'next' }));
+    setBurstKey((k) => k + 1);
+    if (shouldCompletePieceOnPrimary) {
+      onCompletePiece();
+      return;
+    }
     onChangeRound(activePart.currentRound + 1);
   };
 
   const handlePrevRound = () => {
     if (activePart.currentRound <= 1) return;
     hapticTap(8);
+    setStepAnim((prev) => ({ key: (prev?.key ?? 0) + 1, dir: 'prev' }));
     onChangeRound(activePart.currentRound - 1);
   };
 
@@ -250,12 +278,17 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
               value={activePart.id}
               onChange={(e) => onSelectPart(e.target.value)}
             >
-              {project.parts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} (R{p.currentRound}
-                  {p.rounds.length > 0 ? `/${p.rounds.length}` : ''})
-                </option>
-              ))}
+              {project.parts.map((p) => {
+                const pRepeats = getPartRepeatCount(p);
+                const pDone = getPartCompletedRepeats(p);
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.name} (
+                    {pRepeats > 1 ? `${pDone}/${pRepeats} · ` : ''}R{p.currentRound}
+                    {p.rounds.length > 0 ? `/${p.rounds.length}` : ''})
+                  </option>
+                );
+              })}
             </select>
           ) : (
             <span className="focus-part-label">
@@ -310,10 +343,23 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
       <div className="focus-stage">
         {/* Reading / Current Round Pane */}
         <section className="focus-reading-pane" aria-live="polite">
+          {stepAnim?.dir === 'next' && (
+            <div key={`flash-${stepAnim.key}`} className="focus-card-flash" aria-hidden="true" />
+          )}
+
           <div className="focus-meta-row">
-            <span className="focus-round-badge" key={pulseKey}>
+            <span
+              className="focus-round-badge"
+              key={stepAnim ? `badge-${stepAnim.key}` : 'badge-init'}
+            >
               {currentStep ? currentStep.label : `Round ${activePart.currentRound}`}
             </span>
+            {repeatCount > 1 && (
+              <span className={`focus-repeat-badge ${partDone ? 'is-done' : ''}`}>
+                <Repeat2 size={14} aria-hidden="true" />
+                {partDone ? `All ${repeatCount} done` : `Piece ${activePiece} of ${repeatCount}`}
+              </span>
+            )}
             {totalRounds > 0 && (
               <span className="focus-progress-text">
                 of {totalRounds} · {progressPct}%
@@ -330,101 +376,237 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
             </div>
           )}
 
-          <div className="focus-instruction-scroll">
-            {currentStep ? (
-              <>
-                {currentStep.beforeNote && (
-                  <div className="focus-callout is-before">
-                    <span className="focus-callout-label">
-                      <Info size={14} />
-                      Before {currentStep.label}
-                    </span>
-                    <p>{currentStep.beforeNote}</p>
-                  </div>
-                )}
-                {!currentStep.beforeNote && prevStep?.afterNote && (
-                  <div className="focus-callout is-reminder">
-                    <span className="focus-callout-label">
-                      <Info size={14} />
-                      Before {currentStep.label} (after {prevStep.label})
-                    </span>
-                    <p>{prevStep.afterNote}</p>
-                  </div>
-                )}
+          {repeatCount > 1 && (
+            <div className="focus-repeat-strip" role="group" aria-label="Section piece progress">
+              <button
+                type="button"
+                className="repeat-step-btn"
+                aria-label="Decrease completed pieces"
+                disabled={completedRepeats <= 0}
+                onClick={() => {
+                  hapticTap(8);
+                  onSetCompletedRepeats(completedRepeats - 1);
+                }}
+              >
+                <Minus size={13} />
+              </button>
 
-                <p className="focus-instruction-text">{currentStep.instruction}</p>
-
-                {currentStep.note && <p className="focus-step-note">{currentStep.note}</p>}
-
-                {currentStep.afterNote && (
-                  <div className="focus-callout is-after">
-                    <span className="focus-callout-label">
-                      <Info size={14} />
-                      After {currentStep.label}
-                    </span>
-                    <p>{currentStep.afterNote}</p>
-                  </div>
-                )}
-
-                {onOpenStitchGuide && matchedStitches.length > 0 && (
-                  <div className="focus-stitch-hints" aria-label="Stitches in this round">
-                    {matchedStitches.slice(0, 5).map((st) => (
+              {repeatCount <= 12 ? (
+                <div className="focus-repeat-pips">
+                  {Array.from({ length: repeatCount }, (_, idx) => {
+                    const pieceNum = idx + 1;
+                    const isDonePip = idx < completedRepeats;
+                    const isCurrentPip = idx === completedRepeats && !partDone;
+                    return (
                       <button
-                        key={st.id}
+                        key={pieceNum}
                         type="button"
-                        className="focus-stitch-chip"
-                        onClick={() => onOpenStitchGuide(st.id)}
+                        className={`repeat-pip compact ${isDonePip ? 'is-done' : ''} ${isCurrentPip ? 'is-current' : ''}`}
+                        aria-pressed={isDonePip}
+                        aria-label={
+                          isDonePip
+                            ? `Piece ${pieceNum} completed`
+                            : `Mark through piece ${pieceNum} completed`
+                        }
+                        onClick={() => {
+                          hapticTap(8);
+                          onSetCompletedRepeats(pieceNum <= completedRepeats ? pieceNum - 1 : pieceNum);
+                        }}
                       >
-                        {st.abbreviation || st.name} ?
+                        {isDonePip ? <Check size={10} strokeWidth={3} /> : pieceNum}
                       </button>
-                    ))}
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="focus-repeat-bar-wrap">
+                  <div className="repeat-large-track" aria-hidden="true">
+                    <div
+                      className="repeat-large-fill"
+                      style={{ width: `${Math.round((completedRepeats / repeatCount) * 100)}%` }}
+                    />
                   </div>
-                )}
-              </>
-            ) : (
-              <div className="focus-free-count">
-                <div className="focus-free-number">Round {activePart.currentRound}</div>
-                <p className="focus-free-sub">
-                  {totalRounds === 0
-                    ? 'Free-counting mode'
-                    : `Past last listed round (${totalRounds})`}
-                </p>
-              </div>
-            )}
-          </div>
+                  <span className="focus-repeat-bar-count">
+                    {completedRepeats}/{repeatCount} done
+                  </span>
+                </div>
+              )}
 
-          {/* Next Round Peek */}
-          {nextStep ? (
-            <div className="focus-next-peek">
-              <span className="focus-next-label">Up next · {nextStep.label}</span>
-              <span className="focus-next-text">{nextStep.instruction}</span>
+              <button
+                type="button"
+                className="repeat-step-btn"
+                aria-label="Increase completed pieces"
+                disabled={completedRepeats >= repeatCount}
+                onClick={() => {
+                  hapticTap(8);
+                  onSetCompletedRepeats(completedRepeats + 1);
+                }}
+              >
+                <Plus size={13} />
+              </button>
             </div>
-          ) : isLastListedRound ? (
-            <div className="focus-next-peek is-final">
-              <span className="focus-next-label">Final listed round</span>
-              <span className="focus-next-text">
-                {activePart.completed ? `${activePart.name} marked done` : `Tap Finish Part when complete`}
-              </span>
+          )}
+
+          <div
+            key={stepAnim ? `${activePart.id}-${stepAnim.key}` : activePart.id}
+            className={`focus-step-stage ${stepAnim ? `is-anim-${stepAnim.dir}` : ''}`}
+          >
+            <div className="focus-instruction-scroll">
+              {currentStep ? (
+                <>
+                  {currentStep.beforeNote && (
+                    <div className="focus-callout is-before">
+                      <span className="focus-callout-label">
+                        <Info size={14} />
+                        Before {currentStep.label}
+                      </span>
+                      <p>{currentStep.beforeNote}</p>
+                    </div>
+                  )}
+                  {!currentStep.beforeNote && prevStep?.afterNote && (
+                    <div className="focus-callout is-reminder">
+                      <span className="focus-callout-label">
+                        <Info size={14} />
+                        Before {currentStep.label} (after {prevStep.label})
+                      </span>
+                      <p>{prevStep.afterNote}</p>
+                    </div>
+                  )}
+
+                  <p className="focus-instruction-text">{currentStep.instruction}</p>
+
+                  {currentStep.note && <p className="focus-step-note">{currentStep.note}</p>}
+
+                  {currentStep.afterNote && (
+                    <div className="focus-callout is-after">
+                      <span className="focus-callout-label">
+                        <Info size={14} />
+                        After {currentStep.label}
+                      </span>
+                      <p>{currentStep.afterNote}</p>
+                    </div>
+                  )}
+
+                  {onOpenStitchGuide && matchedStitches.length > 0 && (
+                    <div className="focus-stitch-hints" aria-label="Stitches in this round">
+                      {matchedStitches.slice(0, 5).map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          className="focus-stitch-chip"
+                          onClick={() => onOpenStitchGuide(st.id)}
+                        >
+                          {st.abbreviation || st.name} ?
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="focus-free-count">
+                  <div className="focus-free-number">Round {activePart.currentRound}</div>
+                  <p className="focus-free-sub">
+                    {totalRounds === 0
+                      ? 'Free-counting mode'
+                      : `Past last listed round (${totalRounds})`}
+                  </p>
+                </div>
+              )}
             </div>
-          ) : null}
+
+            {/* Next Round Peek */}
+            {nextStep ? (
+              <div className="focus-next-peek">
+                <span className="focus-next-label">Up next · {nextStep.label}</span>
+                <span className="focus-next-text">{nextStep.instruction}</span>
+              </div>
+            ) : isLastListedRound ? (
+              <div className="focus-next-peek is-final">
+                <span className="focus-next-label">
+                  {repeatCount > 1
+                    ? partDone
+                      ? `All ${repeatCount} pieces done`
+                      : completedRepeats < repeatCount - 1
+                        ? `Final round of #${activePiece}`
+                        : `Final round of #${activePiece} (last)`
+                    : 'Final listed round'}
+                </span>
+                <span className="focus-next-text">
+                  {repeatCount > 1
+                    ? partDone
+                      ? `${activePart.name} marked complete`
+                      : completedRepeats < repeatCount - 1
+                        ? `Tap below to finish #${activePiece} & start #${activePiece + 1}`
+                        : `Tap below to complete ${activePart.name}`
+                    : partDone
+                      ? `${activePart.name} marked done`
+                      : `Tap Finish when complete`}
+                </span>
+              </div>
+            ) : null}
+          </div>
         </section>
 
         {/* Oversized Thumb Action Pane */}
         <aside className="focus-action-pane" aria-label="Round controls">
           <button
             type="button"
-            className="focus-next-btn"
+            className={`focus-next-btn ${shouldCompletePieceOnPrimary ? 'is-piece-finish' : ''}`}
             onClick={handleAdvanceRound}
-            aria-label={`Done, advance to round ${activePart.currentRound + 1}`}
+            aria-label={
+              shouldCompletePieceOnPrimary
+                ? completedRepeats < repeatCount - 1
+                  ? `Finish piece ${activePiece} and start piece ${activePiece + 1}`
+                  : `Finish final piece ${activePiece} and complete ${activePart.name}`
+                : `Done, advance to round ${activePart.currentRound + 1}`
+            }
           >
-            <span className="focus-next-btn-top">
-              <Check size={24} />
-              <span>Done · Next Round</span>
-            </span>
-            <span className="focus-next-btn-sub">
-              <span>Round {activePart.currentRound + 1}</span>
-              <ChevronRight size={18} />
-            </span>
+            {burstKey > 0 && (
+              <>
+                <span key={`ring-${burstKey}`} className="round-burst-ring" aria-hidden="true" />
+                <span key={`stars-${burstKey}`} className="round-starburst" aria-hidden="true">
+                  <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
+                  <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
+                  <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
+                  <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
+                  <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
+                  <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
+                  <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
+                  <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
+                </span>
+              </>
+            )}
+            {shouldCompletePieceOnPrimary ? (
+              <>
+                <span className="focus-next-btn-top">
+                  <Check size={24} />
+                  <span>
+                    {completedRepeats < repeatCount - 1
+                      ? `Finish #${activePiece} · Start #${activePiece + 1}`
+                      : `Finish #${activePiece} · Complete`}
+                  </span>
+                </span>
+                <span className="focus-next-btn-sub">
+                  <span>
+                    {completedRepeats < repeatCount - 1
+                      ? `Reset to ${activePart.rounds[0]?.label ?? 'Round 1'}`
+                      : `All ${repeatCount} pieces done`}
+                  </span>
+                  <ChevronRight size={18} />
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="focus-next-btn-top">
+                  <Check size={24} />
+                  <span>Done · Next Round</span>
+                </span>
+                <span className="focus-next-btn-sub">
+                  <span>Round {activePart.currentRound + 1}</span>
+                  <ChevronRight size={18} />
+                </span>
+              </>
+            )}
           </button>
 
           <div className="focus-secondary-row">
@@ -463,18 +645,51 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
               )}
             </div>
 
-            {(isLastListedRound || activePart.completed) && (
-              <button
-                type="button"
-                className={`focus-done-part-btn ${activePart.completed ? 'is-done' : ''}`}
-                onClick={() => {
-                  hapticTap(16);
-                  onTogglePartDone();
-                }}
-              >
-                <CheckCircle2 size={18} />
-                <span>{activePart.completed ? 'Done' : 'Finish'}</span>
-              </button>
+            {repeatCount > 1 ? (
+              partDone ? (
+                <button
+                  type="button"
+                  className="focus-done-part-btn is-done"
+                  onClick={() => {
+                    hapticTap(12);
+                    onTogglePartDone();
+                  }}
+                >
+                  <CheckCircle2 size={18} />
+                  <span>
+                    {repeatCount}/{repeatCount}
+                  </span>
+                </button>
+              ) : !shouldCompletePieceOnPrimary ? (
+                <button
+                  type="button"
+                  className="focus-done-part-btn"
+                  title={`Finish piece #${activePiece} and reset to first round`}
+                  onClick={() => {
+                    hapticTap(16);
+                    setStepAnim((prev) => ({ key: (prev?.key ?? 0) + 1, dir: 'next' }));
+                    setBurstKey((k) => k + 1);
+                    onCompletePiece();
+                  }}
+                >
+                  <CheckCircle2 size={18} />
+                  <span>Done #{activePiece}</span>
+                </button>
+              ) : null
+            ) : (
+              (isLastListedRound || partDone) && (
+                <button
+                  type="button"
+                  className={`focus-done-part-btn ${partDone ? 'is-done' : ''}`}
+                  onClick={() => {
+                    hapticTap(16);
+                    onTogglePartDone();
+                  }}
+                >
+                  <CheckCircle2 size={18} />
+                  <span>{partDone ? 'Done' : 'Finish'}</span>
+                </button>
+              )
             )}
           </div>
         </aside>

@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
-import { Minus, Plus, RotateCcw } from 'lucide-react';
-import type { ProjectPart } from '../types';
+import { Check, Minus, Plus, Repeat2, RotateCcw } from 'lucide-react';
+import {
+  getPartActivePieceNumber,
+  getPartCompletedRepeats,
+  getPartRepeatCount,
+  isPartCompleted,
+  type ProjectPart,
+} from '../types';
 
 interface CounterDockProps {
   part: ProjectPart;
@@ -8,6 +14,7 @@ interface CounterDockProps {
   showInstructionTicker: boolean;
   onChangeRound: (nextRound: number) => void;
   onChangeStitchCounter: (nextCount: number) => void;
+  onCompletePiece?: () => void;
 }
 
 function hapticTap(ms = 12) {
@@ -22,15 +29,28 @@ export const CounterDock: React.FC<CounterDockProps> = ({
   showInstructionTicker,
   onChangeRound,
   onChangeStitchCounter,
+  onCompletePiece,
 }) => {
   const [editingNumber, setEditingNumber] = useState(false);
   const [draftRound, setDraftRound] = useState(String(part.currentRound));
+  const [burstKey, setBurstKey] = useState(0);
+
+  const repeatCount = getPartRepeatCount(part);
+  const completedRepeats = getPartCompletedRepeats(part);
+  const activePiece = getPartActivePieceNumber(part);
+  const partDone = isPartCompleted(part);
 
   const currentStep =
     part.rounds.find((r) => r.number === part.currentRound) ??
     (part.currentRound >= 1 && part.currentRound <= part.rounds.length
       ? part.rounds[part.currentRound - 1]
       : undefined);
+
+  const lastRoundNumber =
+    part.rounds.length > 0 ? part.rounds[part.rounds.length - 1].number : null;
+  const isOnLastListedRound = lastRoundNumber !== null && part.currentRound === lastRoundNumber;
+  const shouldAdvancePiece =
+    repeatCount > 1 && isOnLastListedRound && !partDone && Boolean(onCompletePiece);
 
   const stepDown = () => {
     if (part.currentRound <= 1) return;
@@ -40,6 +60,11 @@ export const CounterDock: React.FC<CounterDockProps> = ({
 
   const stepUp = () => {
     hapticTap(14);
+    setBurstKey((k) => k + 1);
+    if (shouldAdvancePiece && onCompletePiece) {
+      onCompletePiece();
+      return;
+    }
     onChangeRound(part.currentRound + 1);
   };
 
@@ -61,6 +86,15 @@ export const CounterDock: React.FC<CounterDockProps> = ({
       {showInstructionTicker && (
         <div className="dock-ticker">
           <span className="dock-ticker-part">{part.name}</span>
+          {repeatCount > 1 && (
+            <span
+              className={`dock-repeat-pill ${partDone ? 'is-done' : ''}`}
+              title={`${completedRepeats} of ${repeatCount} pieces completed`}
+            >
+              <Repeat2 size={11} aria-hidden="true" />
+              {partDone ? `${repeatCount}/${repeatCount}` : `#${activePiece}/${repeatCount}`}
+            </span>
+          )}
           {currentStep ? (
             <>
               <span className="dock-ticker-label">{currentStep.label}:</span>
@@ -82,6 +116,20 @@ export const CounterDock: React.FC<CounterDockProps> = ({
               Round {part.currentRound}
               {part.rounds.length > 0 ? ` of ${part.rounds.length}` : ''}
             </span>
+          )}
+          {repeatCount > 1 && !partDone && onCompletePiece && (
+            <button
+              type="button"
+              className="dock-piece-done-btn"
+              title={`Finish piece #${activePiece} and reset to first round`}
+              onClick={() => {
+                hapticTap(14);
+                onCompletePiece();
+              }}
+            >
+              <Check size={12} strokeWidth={3} />
+              <span>#{activePiece}</span>
+            </button>
           )}
         </div>
       )}
@@ -121,7 +169,13 @@ export const CounterDock: React.FC<CounterDockProps> = ({
               }}
               title="Tap to jump to a specific round"
             >
-              <span className="dock-round-caption">ROUND</span>
+              <span className="dock-round-caption">
+                {repeatCount > 1
+                  ? partDone
+                    ? `DONE ${repeatCount}/${repeatCount} · RND`
+                    : `PIECE ${activePiece}/${repeatCount} · RND`
+                  : 'ROUND'}
+              </span>
               <span className="dock-round-value">
                 {part.currentRound}
                 {part.rounds.length > 0 && (
@@ -158,12 +212,46 @@ export const CounterDock: React.FC<CounterDockProps> = ({
 
         <button
           type="button"
-          className="dock-btn-plus"
-          aria-label="Next round"
+          className={`dock-btn-plus ${shouldAdvancePiece ? 'is-piece-finish' : ''}`}
+          aria-label={
+            shouldAdvancePiece
+              ? completedRepeats < repeatCount - 1
+                ? `Finish piece ${activePiece} and start piece ${activePiece + 1}`
+                : `Finish final piece ${activePiece}`
+              : 'Next round'
+          }
           onClick={stepUp}
         >
-          <Plus size={22} strokeWidth={2.6} />
-          <span>Next Round</span>
+          {burstKey > 0 && (
+            <>
+              <span key={`dock-ring-${burstKey}`} className="round-burst-ring" aria-hidden="true" />
+              <span key={`dock-stars-${burstKey}`} className="round-starburst is-compact" aria-hidden="true">
+                <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
+                <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
+                <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
+                <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
+                <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
+                <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
+                <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
+                <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
+              </span>
+            </>
+          )}
+          {shouldAdvancePiece ? (
+            <>
+              <Check size={20} strokeWidth={2.8} />
+              <span>
+                {completedRepeats < repeatCount - 1
+                  ? `Done #${activePiece} → #${activePiece + 1}`
+                  : `Finish #${activePiece}`}
+              </span>
+            </>
+          ) : (
+            <>
+              <Plus size={22} strokeWidth={2.6} />
+              <span>Next Round</span>
+            </>
+          )}
         </button>
       </div>
     </div>

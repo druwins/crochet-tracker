@@ -258,15 +258,21 @@ export const App: React.FC = () => {
         stitchCounter: 0,
         rounds: sec.rounds,
         completed: false,
+        ...(sec.repeatCount && sec.repeatCount > 1
+          ? { repeatCount: sec.repeatCount, completedRepeats: 0 }
+          : {}),
       }));
     } else {
-      parts = values.partNames.map((partName) => ({
+      parts = values.partSpecs.map((spec) => ({
         id: createId('part'),
-        name: partName,
+        name: spec.name,
         currentRound: 1,
         stitchCounter: 0,
         rounds: [],
         completed: false,
+        ...(spec.repeatCount && spec.repeatCount > 1
+          ? { repeatCount: spec.repeatCount, completedRepeats: 0 }
+          : {}),
       }));
     }
 

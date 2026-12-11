@@ -9,12 +9,20 @@ import {
   Maximize2,
   Palette,
   Plus,
+  Repeat2,
   Settings,
   Sun,
 } from 'lucide-react';
 import {
+  completeCurrentPartPiece,
   createId,
   formatSuppliesSummary,
+  getPartCompletedRepeats,
+  getPartRepeatCount,
+  isPartCompleted,
+  setPartCompletedRepeats,
+  togglePartCompleted,
+  updatePartRepeatCount,
   type CrochetProject,
   type PatternBookmark,
   type PatternRange,
@@ -133,6 +141,23 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     });
   };
 
+  const handleCompleteCurrentPiece = () => {
+    const result = completeCurrentPartPiece(activePart);
+    updateActivePart(result.updated);
+    if (result.totalCount > 1) {
+      if (result.finishedAll) {
+        showToast(`${activePart.name} complete! (${result.completedCount}/${result.totalCount})`);
+      } else {
+        const firstLabel = result.updated.rounds[0]?.label ?? `Round ${result.updated.currentRound}`;
+        showToast(
+          `${activePart.name}: ${result.completedCount}/${result.totalCount} done — starting #${result.completedCount + 1} (${firstLabel})`
+        );
+      }
+    } else {
+      showToast(`${activePart.name} marked done`);
+    }
+  };
+
   const handleUpdatePatternPosition = (position: PatternBookmark, pageCount?: number) => {
     onUpdateProject({
       ...project,
@@ -176,16 +201,29 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
 
   const handleImportRoundsIntoActivePart = (
     rounds: ProjectPart['rounds'],
-    mode: 'replace' | 'append'
+    mode: 'replace' | 'append',
+    detectedRepeatCount?: number
   ) => {
     const nextRounds = mode === 'append' ? [...activePart.rounds, ...rounds] : rounds;
-    updateActivePart({
+    let nextPart: ProjectPart = {
       ...activePart,
       rounds: nextRounds,
       currentRound: mode === 'replace' ? (nextRounds[0]?.number ?? 1) : activePart.currentRound,
-    });
+    };
+    if (
+      detectedRepeatCount &&
+      detectedRepeatCount > 1 &&
+      (mode === 'replace' || getPartRepeatCount(activePart) === 1)
+    ) {
+      nextPart = updatePartRepeatCount(nextPart, detectedRepeatCount);
+    }
+    updateActivePart(nextPart);
     setTab('rounds');
-    showToast(`Saved ${rounds.length} rounds to "${activePart.name}"`);
+    const repeatSuffix =
+      detectedRepeatCount && detectedRepeatCount > 1 && getPartRepeatCount(nextPart) === detectedRepeatCount
+        ? ` (make ${detectedRepeatCount})`
+        : '';
+    showToast(`Saved ${rounds.length} rounds to "${activePart.name}"${repeatSuffix}`);
   };
 
   const handleImportSectionsAsParts = (sections: ParsedSection[]) => {
@@ -211,7 +249,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       if (existing) {
         const i = nextParts.findIndex((p) => p.id === existing.id);
         if (i >= 0) {
-          nextParts[i] = { ...existing, rounds: sec.rounds };
+          let merged: ProjectPart = { ...existing, rounds: sec.rounds };
+          if (sec.repeatCount && sec.repeatCount > 1) {
+            merged = updatePartRepeatCount(merged, sec.repeatCount);
+          }
+          nextParts[i] = merged;
           if (idx === 0) firstImportedId = existing.id;
         }
       } else {
@@ -222,6 +264,9 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
           stitchCounter: 0,
           rounds: sec.rounds,
           completed: false,
+          ...(sec.repeatCount && sec.repeatCount > 1
+            ? { repeatCount: sec.repeatCount, completedRepeats: 0 }
+            : {}),
         };
         nextParts.push(created);
         if (idx === 0) firstImportedId = created.id;
@@ -313,13 +358,16 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         <div className="parts-scroll">
           {project.parts.map((part) => {
             const isSelected = part.id === activePart.id;
+            const repeatCount = getPartRepeatCount(part);
+            const completedRepeats = getPartCompletedRepeats(part);
+            const partDone = isPartCompleted(part);
             return (
               <button
                 key={part.id}
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
-                className={`part-pill ${isSelected ? 'is-selected' : ''} ${part.completed ? 'is-done' : ''}`}
+                className={`part-pill ${isSelected ? 'is-selected' : ''} ${partDone ? 'is-done' : ''}`}
                 onClick={() =>
                   onUpdateProject({
                     ...project,
@@ -327,12 +375,23 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                   })
                 }
               >
-                {part.completed && <CheckCircle2 size={13} />}
+                {partDone && <CheckCircle2 size={13} />}
                 <span>{part.name}</span>
-                <span className="part-pill-count">
-                  R{part.currentRound}
-                  {part.rounds.length > 0 ? `/${part.rounds.length}` : ''}
-                </span>
+                {repeatCount > 1 && (
+                  <span
+                    className="part-pill-repeat"
+                    title={`${completedRepeats} of ${repeatCount} pieces completed`}
+                  >
+                    <Repeat2 size={11} aria-hidden="true" />
+                    {completedRepeats}/{repeatCount}
+                  </span>
+                )}
+                {!(partDone && repeatCount > 1) && (
+                  <span className="part-pill-count">
+                    R{part.currentRound}
+                    {part.rounds.length > 0 ? `/${part.rounds.length}` : ''}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -405,6 +464,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
             hasPatternDoc={project.pattern.kind !== 'none'}
             onSelectRound={handleSelectRound}
             onUpdatePart={updateActivePart}
+            onCompletePiece={handleCompleteCurrentPiece}
             onOpenImportModal={() => {
               setImportSeedText('');
               setImportSourceLabel(undefined);
@@ -453,12 +513,14 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 hasPatternDoc={project.pattern.kind !== 'none'}
                 onSelectRound={handleSelectRound}
                 onUpdatePart={updateActivePart}
+                onCompletePiece={handleCompleteCurrentPiece}
                 onOpenImportModal={() => {
                   setImportSeedText('');
                   setImportSourceLabel(undefined);
                   setImportModalOpen(true);
                 }}
                 onSwitchToPattern={() => setTab('pattern')}
+                onOpenStitchGuide={(stitchId) => onOpenStitchGuide(stitchId)}
               />
             </div>
           </div>
@@ -474,6 +536,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         onChangeStitchCounter={(count) =>
           updateActivePart({ ...activePart, stitchCounter: count })
         }
+        onCompletePiece={handleCompleteCurrentPiece}
       />
 
       {/* Toast Notification (rendered inside FocusModeView when Focus Mode is open) */}
@@ -496,8 +559,10 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
           onChangeStitchCounter={(count) =>
             updateActivePart({ ...activePart, stitchCounter: count })
           }
-          onTogglePartDone={() =>
-            updateActivePart({ ...activePart, completed: !activePart.completed })
+          onTogglePartDone={() => updateActivePart(togglePartCompleted(activePart))}
+          onCompletePiece={handleCompleteCurrentPiece}
+          onSetCompletedRepeats={(nextCompleted) =>
+            updateActivePart(setPartCompletedRepeats(activePart, nextCompleted))
           }
           onOpenStitchGuide={(stitchId) => onOpenStitchGuide(stitchId)}
           onNotify={showToast}

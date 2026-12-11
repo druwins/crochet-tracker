@@ -38,7 +38,13 @@ export interface ProjectPart {
   rounds: RoundStep[];
   completed: boolean;
   bookmark?: PatternBookmark;
+  /** Target number of identical pieces to make for this section (default 1, e.g. 2 legs, 6 sun rays) */
+  repeatCount?: number;
+  /** How many full pieces of this section have been completed (0..repeatCount) */
+  completedRepeats?: number;
 }
+
+export const MAX_PART_REPEATS = 99;
 
 export interface LibraryDocument {
   id: string;
@@ -259,4 +265,169 @@ export function formatSuppliesSummary(project: CrochetProject): string {
   }
 
   return chunks.join(' · ');
+}
+
+export function getPartRepeatCount(part: Pick<ProjectPart, 'repeatCount'>): number {
+  const raw = part.repeatCount;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 1;
+  return Math.max(1, Math.min(MAX_PART_REPEATS, Math.floor(raw)));
+}
+
+export function getPartCompletedRepeats(
+  part: Pick<ProjectPart, 'repeatCount' | 'completedRepeats' | 'completed'>
+): number {
+  const total = getPartRepeatCount(part);
+  if (total <= 1) {
+    return part.completed ? 1 : 0;
+  }
+  if (typeof part.completedRepeats === 'number' && Number.isFinite(part.completedRepeats)) {
+    return Math.max(0, Math.min(total, Math.floor(part.completedRepeats)));
+  }
+  return part.completed ? total : 0;
+}
+
+export function getPartActivePieceNumber(
+  part: Pick<ProjectPart, 'repeatCount' | 'completedRepeats' | 'completed'>
+): number {
+  const total = getPartRepeatCount(part);
+  const done = getPartCompletedRepeats(part);
+  return Math.min(total, done + 1);
+}
+
+export function isPartCompleted(
+  part: Pick<ProjectPart, 'repeatCount' | 'completedRepeats' | 'completed'>
+): boolean {
+  const total = getPartRepeatCount(part);
+  if (total <= 1) return Boolean(part.completed);
+  return getPartCompletedRepeats(part) >= total;
+}
+
+export function updatePartRepeatCount(part: ProjectPart, nextRepeatCount: number): ProjectPart {
+  const nextTotal = Math.max(
+    1,
+    Math.min(MAX_PART_REPEATS, Math.floor(Number.isFinite(nextRepeatCount) ? nextRepeatCount : 1))
+  );
+  const prevDone = getPartCompletedRepeats(part);
+
+  if (nextTotal <= 1) {
+    const { repeatCount: _rc, completedRepeats: _cr, ...rest } = part;
+    return {
+      ...rest,
+      completed: prevDone >= 1,
+    };
+  }
+
+  const nextDone = Math.min(prevDone, nextTotal);
+  return {
+    ...part,
+    repeatCount: nextTotal,
+    completedRepeats: nextDone,
+    completed: nextDone >= nextTotal,
+  };
+}
+
+export function setPartCompletedRepeats(
+  part: ProjectPart,
+  nextCompleted: number,
+  options?: { resetRound?: boolean }
+): ProjectPart {
+  const total = getPartRepeatCount(part);
+  const safeVal = Number.isFinite(nextCompleted) ? Math.floor(nextCompleted) : 0;
+
+  if (total <= 1) {
+    const { repeatCount: _rc, completedRepeats: _cr, ...rest } = part;
+    return {
+      ...rest,
+      completed: safeVal >= 1,
+    };
+  }
+
+  const clamped = Math.max(0, Math.min(total, safeVal));
+  const allDone = clamped >= total;
+  const firstRound = part.rounds[0]?.number ?? 1;
+
+  if (options?.resetRound && !allDone) {
+    return {
+      ...part,
+      repeatCount: total,
+      completedRepeats: clamped,
+      completed: false,
+      currentRound: firstRound,
+      stitchCounter: 0,
+    };
+  }
+
+  return {
+    ...part,
+    repeatCount: total,
+    completedRepeats: clamped,
+    completed: allDone,
+  };
+}
+
+export function completeCurrentPartPiece(part: ProjectPart): {
+  updated: ProjectPart;
+  completedCount: number;
+  totalCount: number;
+  finishedAll: boolean;
+} {
+  const total = getPartRepeatCount(part);
+  if (total <= 1) {
+    return {
+      updated: { ...part, completed: true },
+      completedCount: 1,
+      totalCount: 1,
+      finishedAll: true,
+    };
+  }
+
+  const currentDone = getPartCompletedRepeats(part);
+  const nextDone = Math.min(total, currentDone + 1);
+  const finishedAll = nextDone >= total;
+  const updated = setPartCompletedRepeats(part, nextDone, { resetRound: !finishedAll });
+  return {
+    updated,
+    completedCount: nextDone,
+    totalCount: total,
+    finishedAll,
+  };
+}
+
+export function togglePartCompleted(part: ProjectPart): ProjectPart {
+  const total = getPartRepeatCount(part);
+  if (total <= 1) {
+    return { ...part, completed: !part.completed };
+  }
+  const done = getPartCompletedRepeats(part);
+  if (done >= total) {
+    return setPartCompletedRepeats(part, Math.max(0, total - 1));
+  }
+  return setPartCompletedRepeats(part, total);
+}
+
+export function getPartOverallProgressPct(part: ProjectPart): number | null {
+  const totalRepeats = getPartRepeatCount(part);
+  const doneRepeats = getPartCompletedRepeats(part);
+  const totalRounds = part.rounds.length;
+
+  if (totalRepeats > 1) {
+    if (doneRepeats >= totalRepeats) return 100;
+    if (totalRounds > 0) {
+      const currentIdx = part.rounds.findIndex((r) => r.number === part.currentRound);
+      const completedInCurrent =
+        currentIdx >= 0
+          ? currentIdx + 1
+          : Math.min(Math.max(part.currentRound, 0), totalRounds);
+      const totalUnits = totalRepeats * totalRounds;
+      const doneUnits = doneRepeats * totalRounds + completedInCurrent;
+      return Math.min(100, Math.round((doneUnits / totalUnits) * 100));
+    }
+    return Math.min(100, Math.round((doneRepeats / totalRepeats) * 100));
+  }
+
+  if (totalRounds > 0) {
+    if (part.completed) return 100;
+    return Math.min(100, Math.round((Math.min(part.currentRound, totalRounds) / totalRounds) * 100));
+  }
+  return null;
 }

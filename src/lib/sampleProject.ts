@@ -46,6 +46,9 @@ export function buildSampleProject(): CrochetProject {
     stitchCounter: 0,
     rounds: section.rounds,
     completed: false,
+    ...(section.repeatCount && section.repeatCount > 1
+      ? { repeatCount: section.repeatCount, completedRepeats: 0 }
+      : {}),
   }));
 
   return {

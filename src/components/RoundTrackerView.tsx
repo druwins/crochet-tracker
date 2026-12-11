@@ -5,11 +5,26 @@ import {
   ClipboardPaste,
   Edit3,
   Info,
+  Minus,
   Plus,
+  Repeat2,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { createId, type ProjectPart, type RoundStep } from '../types';
+import {
+  MAX_PART_REPEATS,
+  completeCurrentPartPiece,
+  createId,
+  getPartActivePieceNumber,
+  getPartCompletedRepeats,
+  getPartRepeatCount,
+  isPartCompleted,
+  setPartCompletedRepeats,
+  togglePartCompleted,
+  updatePartRepeatCount,
+  type ProjectPart,
+  type RoundStep,
+} from '../types';
 import { findMatchingStitches } from '../data/stitchGuide';
 
 interface RoundTrackerViewProps {
@@ -18,10 +33,13 @@ interface RoundTrackerViewProps {
   hasPatternDoc: boolean;
   onSelectRound: (roundNumber: number) => void;
   onUpdatePart: (updated: ProjectPart) => void;
+  onCompletePiece?: () => void;
   onOpenImportModal: () => void;
   onSwitchToPattern: () => void;
   onOpenStitchGuide?: (stitchId: string) => void;
 }
+
+const REPEAT_QUICK_PRESETS = [1, 2, 4, 6, 8] as const;
 
 export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
   part,
@@ -29,6 +47,7 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
   hasPatternDoc,
   onSelectRound,
   onUpdatePart,
+  onCompletePiece,
   onOpenImportModal,
   onSwitchToPattern,
   onOpenStitchGuide,
@@ -42,6 +61,19 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
   const [addingRound, setAddingRound] = useState(false);
   const [newInstruction, setNewInstruction] = useState('');
   const [newStitchCount, setNewStitchCount] = useState('');
+  const [editingRepeat, setEditingRepeat] = useState(false);
+  const [draftRepeat, setDraftRepeat] = useState('2');
+  const [stepAnim, setStepAnim] = useState<{ key: number; dir: 'next' | 'prev' } | null>(null);
+
+  const repeatCount = getPartRepeatCount(part);
+  const completedRepeats = getPartCompletedRepeats(part);
+  const activePiece = getPartActivePieceNumber(part);
+  const partDone = isPartCompleted(part);
+  const prevStepSnapshotRef = useRef({
+    partId: part.id,
+    round: part.currentRound,
+    completedRepeats,
+  });
 
   // Find current, previous, and next round entries (matching by number or 1-based index)
   const currentIdx = part.rounds.findIndex((r) => r.number === part.currentRound);
@@ -69,6 +101,60 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
   useEffect(() => {
     activeRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [part.currentRound, part.id]);
+
+  useEffect(() => {
+    setEditingRepeat(false);
+  }, [part.id]);
+
+  useEffect(() => {
+    const prev = prevStepSnapshotRef.current;
+    if (prev.partId === part.id) {
+      if (completedRepeats > prev.completedRepeats || part.currentRound > prev.round) {
+        setStepAnim((curr) => ({ key: (curr?.key ?? 0) + 1, dir: 'next' }));
+      } else if (part.currentRound < prev.round) {
+        setStepAnim((curr) => ({ key: (curr?.key ?? 0) + 1, dir: 'prev' }));
+      }
+    } else {
+      setStepAnim(null);
+    }
+    prevStepSnapshotRef.current = {
+      partId: part.id,
+      round: part.currentRound,
+      completedRepeats,
+    };
+  }, [part.id, part.currentRound, completedRepeats]);
+
+  const openRepeatEditor = () => {
+    setDraftRepeat(String(repeatCount > 1 ? repeatCount : 2));
+    setEditingRepeat((v) => !v);
+  };
+
+  const applyRepeatTarget = (target: number) => {
+    const safe = Math.max(1, Math.min(MAX_PART_REPEATS, Math.floor(target) || 1));
+    onUpdatePart(updatePartRepeatCount(part, safe));
+    setEditingRepeat(false);
+  };
+
+  const handleRepeatFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseInt(draftRepeat, 10);
+    if (!Number.isNaN(parsed) && parsed >= 1) {
+      applyRepeatTarget(parsed);
+    }
+  };
+
+  const handleFinishCurrentPiece = () => {
+    if (onCompletePiece) {
+      onCompletePiece();
+    } else {
+      onUpdatePart(completeCurrentPartPiece(part).updated);
+    }
+  };
+
+  const handlePipClick = (pieceNum: number) => {
+    const nextDone = pieceNum <= completedRepeats ? pieceNum - 1 : pieceNum;
+    onUpdatePart(setPartCompletedRepeats(part, nextDone));
+  };
 
   const startEdit = (step: RoundStep) => {
     setEditingRoundId(step.id);
@@ -134,9 +220,15 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
         className="spotlight-card"
         style={{ '--project-accent': accentColor } as React.CSSProperties}
       >
+        {stepAnim?.dir === 'next' && (
+          <div key={`spot-flash-${stepAnim.key}`} className="focus-card-flash" aria-hidden="true" />
+        )}
         <div className="spotlight-top">
           <div className="spotlight-badge-row">
-            <span className="round-pill">
+            <span
+              key={stepAnim ? `spot-pill-${stepAnim.key}` : 'spot-pill-init'}
+              className={`round-pill ${stepAnim ? 'is-pulsing' : ''}`}
+            >
               {currentStep ? currentStep.label : `Round ${part.currentRound}`}
             </span>
             {totalRounds > 0 && (
@@ -149,95 +241,270 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            className={`done-toggle-pill ${part.completed ? 'is-done' : ''}`}
-            onClick={() => onUpdatePart({ ...part, completed: !part.completed })}
-          >
-            <CheckCircle2 size={15} />
-            <span>{part.completed ? 'Part Done' : 'Mark Done'}</span>
-          </button>
+          {repeatCount > 1 ? (
+            partDone ? (
+              <button
+                type="button"
+                className="done-toggle-pill is-done"
+                title="All pieces done — tap to reopen last piece"
+                onClick={() => onUpdatePart(togglePartCompleted(part))}
+              >
+                <CheckCircle2 size={15} />
+                <span>All {repeatCount} Done</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="done-toggle-pill is-piece-action"
+                title={
+                  completedRepeats < repeatCount - 1
+                    ? `Mark piece #${activePiece} complete and reset to first round for #${activePiece + 1}`
+                    : `Mark final piece #${activePiece} complete`
+                }
+                onClick={handleFinishCurrentPiece}
+              >
+                <CheckCircle2 size={15} />
+                <span>
+                  {completedRepeats < repeatCount - 1
+                    ? `Finish #${activePiece} → #${activePiece + 1}`
+                    : `Finish #${activePiece}`}
+                </span>
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              className={`done-toggle-pill ${partDone ? 'is-done' : ''}`}
+              onClick={() => onUpdatePart(togglePartCompleted(part))}
+            >
+              <CheckCircle2 size={15} />
+              <span>{partDone ? 'Part Done' : 'Mark Done'}</span>
+            </button>
+          )}
         </div>
 
-        {currentStep ? (
-          <div className="spotlight-body">
-            {currentStep.beforeNote && (
-              <div className="spotlight-callout is-before">
-                <span className="spotlight-callout-label">
-                  <Info size={13} />
-                  Before {currentStep.label}
+        {/* Multi-Piece Section Repeat Tracker */}
+        {repeatCount > 1 && (
+          <div className={`repeat-tracker-bar ${partDone ? 'is-done' : ''}`}>
+            <div className="repeat-tracker-top">
+              <div className="repeat-tracker-title">
+                <Repeat2 size={14} className="accent-icon" aria-hidden="true" />
+                <span>
+                  {partDone ? (
+                    <>
+                      All <strong>{repeatCount}</strong> pieces done
+                    </>
+                  ) : (
+                    <>
+                      Piece <strong>{activePiece}</strong> of <strong>{repeatCount}</strong>
+                    </>
+                  )}
                 </span>
-                <p className="spotlight-callout-text">{currentStep.beforeNote}</p>
+                {!partDone && completedRepeats > 0 && (
+                  <span className="repeat-done-sub">· {completedRepeats} done</span>
+                )}
               </div>
-            )}
-            {!currentStep.beforeNote && prevStep?.afterNote && (
-              <div className="spotlight-callout is-reminder">
-                <span className="spotlight-callout-label">
-                  <Info size={13} />
-                  Before {currentStep.label} (after {prevStep.label})
-                </span>
-                <p className="spotlight-callout-text">{prevStep.afterNote}</p>
-              </div>
-            )}
-            <p className="spotlight-instruction">{currentStep.instruction}</p>
-            {currentStep.note && <p className="spotlight-note">{currentStep.note}</p>}
-            {currentStep.afterNote && (
-              <div className="spotlight-callout is-after">
-                <span className="spotlight-callout-label">
-                  <Info size={13} />
-                  After {currentStep.label}
-                </span>
-                <p className="spotlight-callout-text">{currentStep.afterNote}</p>
-              </div>
-            )}
-            {onOpenStitchGuide && matchedStitches.length > 0 && (
-              <div className="stitch-hint-row" aria-label="Stitches in this round">
-                {matchedStitches.slice(0, 5).map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    className="stitch-hint-chip"
-                    onClick={() => onOpenStitchGuide(st.id)}
-                    title={`How to work ${st.name}`}
-                  >
-                    {st.abbreviation || st.name} ?
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="spotlight-body is-empty-step">
-            <div className="big-free-round">Round {part.currentRound}</div>
-            <p className="muted-note">
-              {totalRounds === 0
-                ? 'Free-counting mode. Paste or extract rounds from your pattern to see stitch instructions right here.'
-                : `Past the last listed round (${totalRounds}). Keep counting or add more rounds below.`}
-            </p>
-            {totalRounds === 0 && (
-              <div className="spotlight-quick-actions">
+
+              <div className="repeat-tracker-controls">
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={onOpenImportModal}
+                  className="repeat-step-btn"
+                  aria-label="Decrease completed pieces"
+                  title="Decrease completed pieces"
+                  disabled={completedRepeats <= 0}
+                  onClick={() => onUpdatePart(setPartCompletedRepeats(part, completedRepeats - 1))}
                 >
-                  <ClipboardPaste size={15} />
-                  Paste Pattern Rounds
+                  <Minus size={13} />
                 </button>
-                {hasPatternDoc && (
+                <span className="repeat-count-readout" aria-live="polite">
+                  {completedRepeats}/{repeatCount}
+                </span>
+                <button
+                  type="button"
+                  className="repeat-step-btn"
+                  aria-label="Increase completed pieces"
+                  title="Increase completed pieces"
+                  disabled={completedRepeats >= repeatCount}
+                  onClick={() => onUpdatePart(setPartCompletedRepeats(part, completedRepeats + 1))}
+                >
+                  <Plus size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`repeat-target-btn ${editingRepeat ? 'is-active' : ''}`}
+                  aria-label="Change how many times to make this section"
+                  aria-expanded={editingRepeat}
+                  title="Edit target count"
+                  onClick={openRepeatEditor}
+                >
+                  ×{repeatCount}
+                </button>
+              </div>
+            </div>
+
+            {repeatCount <= 12 ? (
+              <div className="repeat-pips-row" role="group" aria-label="Piece completion checklist">
+                {Array.from({ length: repeatCount }, (_, idx) => {
+                  const pieceNum = idx + 1;
+                  const isDonePip = idx < completedRepeats;
+                  const isCurrentPip = idx === completedRepeats && !partDone;
+                  return (
+                    <button
+                      key={pieceNum}
+                      type="button"
+                      className={`repeat-pip ${isDonePip ? 'is-done' : ''} ${isCurrentPip ? 'is-current' : ''}`}
+                      aria-pressed={isDonePip}
+                      aria-label={
+                        isDonePip
+                          ? `Piece ${pieceNum} completed — tap to undo`
+                          : `Mark through piece ${pieceNum} completed`
+                      }
+                      onClick={() => handlePipClick(pieceNum)}
+                    >
+                      {isDonePip ? <Check size={12} strokeWidth={3} /> : pieceNum}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="repeat-large-bar">
+                <div className="repeat-large-track" aria-hidden="true">
+                  <div
+                    className="repeat-large-fill"
+                    style={{ width: `${Math.round((completedRepeats / repeatCount) * 100)}%` }}
+                  />
+                </div>
+                <span className="repeat-large-caption">
+                  {Math.round((completedRepeats / repeatCount) * 100)}% of {repeatCount}
+                </span>
+              </div>
+            )}
+
+            {editingRepeat && (
+              <form className="repeat-editor-inline" onSubmit={handleRepeatFormSubmit}>
+                <span className="repeat-editor-label">Make how many?</span>
+                <div className="repeat-preset-row">
+                  {REPEAT_QUICK_PRESETS.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`pill-btn ${repeatCount === n ? 'is-active' : ''}`}
+                      onClick={() => applyRepeatTarget(n)}
+                    >
+                      {n === 1 ? '1 (Single)' : `×${n}`}
+                    </button>
+                  ))}
+                </div>
+                <div className="repeat-editor-custom">
+                  <input
+                    type="number"
+                    min={1}
+                    max={MAX_PART_REPEATS}
+                    className="text-input repeat-num-input"
+                    aria-label="Custom repeat count"
+                    value={draftRepeat}
+                    onChange={(e) => setDraftRepeat(e.target.value)}
+                  />
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    onClick={onSwitchToPattern}
+                    onClick={() => setEditingRepeat(false)}
                   >
-                    <Sparkles size={15} />
-                    Extract from Pattern
+                    Cancel
                   </button>
-                )}
-              </div>
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    Save
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         )}
+
+        <div
+          key={stepAnim ? `${part.id}-${stepAnim.key}` : part.id}
+          className={`spotlight-step-stage ${stepAnim ? `is-anim-${stepAnim.dir}` : ''}`}
+        >
+          {currentStep ? (
+            <div className="spotlight-body">
+              {currentStep.beforeNote && (
+                <div className="spotlight-callout is-before">
+                  <span className="spotlight-callout-label">
+                    <Info size={13} />
+                    Before {currentStep.label}
+                  </span>
+                  <p className="spotlight-callout-text">{currentStep.beforeNote}</p>
+                </div>
+              )}
+              {!currentStep.beforeNote && prevStep?.afterNote && (
+                <div className="spotlight-callout is-reminder">
+                  <span className="spotlight-callout-label">
+                    <Info size={13} />
+                    Before {currentStep.label} (after {prevStep.label})
+                  </span>
+                  <p className="spotlight-callout-text">{prevStep.afterNote}</p>
+                </div>
+              )}
+              <p className="spotlight-instruction">{currentStep.instruction}</p>
+              {currentStep.note && <p className="spotlight-note">{currentStep.note}</p>}
+              {currentStep.afterNote && (
+                <div className="spotlight-callout is-after">
+                  <span className="spotlight-callout-label">
+                    <Info size={13} />
+                    After {currentStep.label}
+                  </span>
+                  <p className="spotlight-callout-text">{currentStep.afterNote}</p>
+                </div>
+              )}
+              {onOpenStitchGuide && matchedStitches.length > 0 && (
+                <div className="stitch-hint-row" aria-label="Stitches in this round">
+                  {matchedStitches.slice(0, 5).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className="stitch-hint-chip"
+                      onClick={() => onOpenStitchGuide(st.id)}
+                      title={`How to work ${st.name}`}
+                    >
+                      {st.abbreviation || st.name} ?
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="spotlight-body is-empty-step">
+              <div className="big-free-round">Round {part.currentRound}</div>
+              <p className="muted-note">
+                {totalRounds === 0
+                  ? 'Free-counting mode. Paste or extract rounds from your pattern to see stitch instructions right here.'
+                  : `Past the last listed round (${totalRounds}). Keep counting or add more rounds below.`}
+              </p>
+              {totalRounds === 0 && (
+                <div className="spotlight-quick-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={onOpenImportModal}
+                  >
+                    <ClipboardPaste size={15} />
+                    Paste Pattern Rounds
+                  </button>
+                  {hasPatternDoc && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={onSwitchToPattern}
+                    >
+                      <Sparkles size={15} />
+                      Extract from Pattern
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {totalRounds > 0 && (
           <div className="spotlight-progress-track" aria-hidden="true">
@@ -278,6 +545,18 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
           {part.name} Rounds {totalRounds > 0 ? `(${totalRounds})` : ''}
         </h3>
         <div className="inline-btns">
+          {repeatCount === 1 && (
+            <button
+              type="button"
+              className={`btn btn-ghost btn-sm ${editingRepeat ? 'is-active' : ''}`}
+              title="Repeat this section multiple times (e.g. 2 legs, 6 sun rays)"
+              aria-expanded={editingRepeat}
+              onClick={openRepeatEditor}
+            >
+              <Repeat2 size={15} />
+              Repeat
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -296,6 +575,50 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Inline repeat-count picker when converting a single part into a multi-piece section */}
+      {repeatCount === 1 && editingRepeat && (
+        <form className="inline-round-form" onSubmit={handleRepeatFormSubmit}>
+          <span className="repeat-editor-label">
+            How many times should you make &ldquo;{part.name}&rdquo;?
+          </span>
+          <div className="repeat-preset-row">
+            {REPEAT_QUICK_PRESETS.filter((n) => n > 1).map((n) => (
+              <button
+                key={n}
+                type="button"
+                className="pill-btn"
+                onClick={() => applyRepeatTarget(n)}
+              >
+                Make {n}
+              </button>
+            ))}
+          </div>
+          <div className="inline-round-form-row">
+            <input
+              type="number"
+              min={1}
+              max={MAX_PART_REPEATS}
+              className="text-input repeat-num-input"
+              aria-label="Number of times to make this section"
+              placeholder="e.g. 6"
+              value={draftRepeat}
+              onChange={(e) => setDraftRepeat(e.target.value)}
+              autoFocus
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setEditingRepeat(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary btn-sm">
+              Set Count
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Add single round inline form */}
       {addingRound && (

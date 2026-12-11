@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Layers, ListChecks, Sparkles } from 'lucide-react';
+import { Layers, ListChecks, Repeat2, Sparkles } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { parseCrochetPatternText } from '../lib/patternParser';
 import type { ParsedSection } from '../lib/patternParser';
@@ -13,7 +13,11 @@ interface RoundImportModalProps {
   activePartName: string;
   onReextractPdf?: (mode: PdfExtractMode) => Promise<string>;
   onClose: () => void;
-  onImportIntoCurrentPart: (rounds: RoundStep[], mode: 'replace' | 'append') => void;
+  onImportIntoCurrentPart: (
+    rounds: RoundStep[],
+    mode: 'replace' | 'append',
+    detectedRepeatCount?: number
+  ) => void;
   onImportSectionsAsParts: (sections: ParsedSection[]) => void;
 }
 
@@ -58,6 +62,10 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
   );
 
   const hasMultipleSections = parsed.sections.length > 1;
+  const singleSectionRepeat =
+    parsed.sections.length === 1 && parsed.sections[0].repeatCount && parsed.sections[0].repeatCount > 1
+      ? parsed.sections[0].repeatCount
+      : undefined;
   const noteCount = useMemo(
     () =>
       parsed.rounds.reduce(
@@ -141,9 +149,25 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
               Detected <strong>{parsed.rounds.length}</strong>{' '}
               {parsed.rounds.length === 1 ? 'round' : 'rounds'}
               {hasMultipleSections ? ` across ${parsed.sections.length} parts` : ''}
+              {singleSectionRepeat ? ` · make ${singleSectionRepeat}` : ''}
               {noteCount > 0 ? ` · ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}` : ''}
             </span>
           </div>
+
+          {(hasMultipleSections || singleSectionRepeat) && (
+            <div className="parse-sections-chips">
+              {parsed.sections.map((sec) => (
+                <span key={sec.name} className="parse-section-chip">
+                  <span>{sec.name}</span>
+                  {sec.repeatCount && sec.repeatCount > 1 && (
+                    <span className="parse-section-repeat">
+                      <Repeat2 size={11} aria-hidden="true" />×{sec.repeatCount}
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
 
           {parsed.rounds.length === 0 ? (
             <p className="muted-note">
@@ -219,7 +243,7 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
             className="btn btn-primary"
             disabled={parsed.rounds.length === 0}
             onClick={() => {
-              onImportIntoCurrentPart(parsed.rounds, importMode);
+              onImportIntoCurrentPart(parsed.rounds, importMode, singleSectionRepeat);
               onClose();
             }}
           >

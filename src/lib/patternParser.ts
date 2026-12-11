@@ -1,4 +1,4 @@
-import { createId, type RoundStep } from '../types';
+import { createId, MAX_PART_REPEATS, type RoundStep } from '../types';
 
 export interface ParseOptions {
   expandRanges?: boolean;
@@ -7,6 +7,8 @@ export interface ParseOptions {
 export interface ParsedSection {
   name: string;
   rounds: RoundStep[];
+  /** Detected target piece count when heading/setup requests making this section multiple times (e.g. 2 legs, 6 sun rays) */
+  repeatCount?: number;
 }
 
 export interface ParseResult {
@@ -31,12 +33,158 @@ const MIDLINE_STITCH_SPLIT_RE =
   /[\(\[]\s*(\d+\s*(?:sts?|sc|dc|hdc|tr|ch|stitches)?)\s*[\)\]]\s*(?:([.;:\-–—])\s*|\s+)(.+)$/i;
 
 // Section header with optional parenthetical note:
-// e.g. "HEAD (in light gray yarn)", "SHOES (make 2, in pink yarn)", "BODY", "Arms (make 2)"
+// e.g. "HEAD (in light gray yarn)", "SHOES (make 2, in pink yarn)", "BODY", "Arms (make 2)", "SUN RAYS x6"
 const ALL_CAPS_SECTION_RE =
-  /^(?:[=\-*•\s]*)([A-Z][A-Z0-9\s/&'-]{1,32}?)(?:\s*\(([^)]{2,80})\)?)?\s*:?\s*[=\-*•\s]*$/;
+  /^(?:[=\-*•\s]*)([A-Z][A-Z0-9\s/&'×-]{1,36}?)(?:\s*\(([^)]{2,80})\)?)?\s*:?\s*[=\-*•\s]*$/;
 
 const TITLE_SECTION_RE =
-  /^(?:[=\-*•\s]*)([A-Za-z][A-Za-z0-9\s/&-]{1,36}(?:\s*\((?:make\s*\d+|x\s*\d+|\d+\s*x)\))?)\s*:?\s*[=\-*•\s]*$/;
+  /^(?:[=\-*•\s]*)([A-Za-z][A-Za-z0-9\s/&×'-]{1,42}(?:\s*\((?:[^)]{2,60})\))?)\s*:?\s*[=\-*•\s]*$/;
+
+const WORD_NUMBER_MAP: Record<string, number> = {
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+};
+
+const NUM_TOKEN_SRC = '(?:\\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+
+const STITCH_NOUN_RE =
+  /^(?:sc|dc|hdc|tr|dtr|ch|chains?|st|sts|stitches?|sl|slst|inc|dec|invdec|mr|mc|magic|foundation|knot|loop|ring|slip|single|double|half|treble|bobble|puff|popcorn|cluster|picot|blo|flo|rnds?|rounds?|rows?)\b/i;
+
+function parseRepeatNumber(token: string | undefined): number | undefined {
+  if (!token) return undefined;
+  const lower = token.trim().toLowerCase();
+  const val = lower in WORD_NUMBER_MAP ? WORD_NUMBER_MAP[lower] : parseInt(lower, 10);
+  if (!Number.isFinite(val) || val < 2 || val > MAX_PART_REPEATS) return undefined;
+  return val;
+}
+
+const HEADING_REPEAT_PATTERNS: RegExp[] = [
+  new RegExp(`\\b(?:make|crochet|work)\\s+(${NUM_TOKEN_SRC})\\b`, 'i'),
+  new RegExp(`(?:^|[\\s(,;:\\-–—])(?:x|×)\\s*(${NUM_TOKEN_SRC})(?=$|[\\s),;:.])`, 'i'),
+  new RegExp(`(?:^|[\\s(,;:\\-–—])(${NUM_TOKEN_SRC})\\s*(?:x|×)(?=$|[\\s),;:.])`, 'i'),
+  new RegExp(`\\b(?:repeat|do)\\s+(?:this\\s+)?(?:section\\s+|part\\s+|piece\\s+)?(${NUM_TOKEN_SRC})\\s+times\\b`, 'i'),
+  new RegExp(`\\b(${NUM_TOKEN_SRC})\\s+(?:times|pieces?|pcs)\\b`, 'i'),
+];
+
+function extractRepeatFromHeadingText(text: string): number | undefined {
+  for (const re of HEADING_REPEAT_PATTERNS) {
+    const m = text.match(re);
+    if (m) {
+      const n = parseRepeatNumber(m[1]);
+      if (n !== undefined) return n;
+    }
+  }
+  return undefined;
+}
+
+const TRAILING_PAREN_REPEAT_RE = new RegExp(
+  `\\s*\\((?:(?:make|crochet|work)\\s+${NUM_TOKEN_SRC}(?:\\s+(?:pieces?|pcs|times))?|(?:x|×)\\s*${NUM_TOKEN_SRC}|${NUM_TOKEN_SRC}\\s*(?:x|×)|(?:repeat\\s+|do\\s+)?${NUM_TOKEN_SRC}\\s+(?:times|pieces?|pcs))\\)\\s*$`,
+  'i'
+);
+
+const TRAILING_BARE_REPEAT_RE = new RegExp(
+  `(?:\\s*[-–—:]\\s*|\\s+)(?:(?:make|crochet)\\s+${NUM_TOKEN_SRC}(?:\\s+(?:pieces?|pcs))?|(?:x|×)\\s*${NUM_TOKEN_SRC}|${NUM_TOKEN_SRC}\\s*(?:x|×)|${NUM_TOKEN_SRC}\\s+(?:times|pieces?|pcs))\\s*$`,
+  'i'
+);
+
+/**
+ * Parses a part label such as "Arms (make 2)", "Sun Rays x6", or "Legs - make 2"
+ * into a clean display name and optional repeatCount (>= 2).
+ */
+export function parsePartNameAndRepeat(raw: string): { name: string; repeatCount?: number } {
+  const trimmed = raw.trim().replace(/:$/, '').trim();
+  if (!trimmed) return { name: '' };
+
+  // Check trailing parenthetical first: e.g. "Sun Rays (make 6)" or "Legs (x2)"
+  const parenMatch = trimmed.match(TRAILING_PAREN_REPEAT_RE);
+  if (parenMatch) {
+    const count = extractRepeatFromHeadingText(parenMatch[0]);
+    const cleaned = trimmed.slice(0, parenMatch.index).trim();
+    if (cleaned && count) {
+      return { name: cleaned, repeatCount: count };
+    }
+  }
+
+  // Check trailing unparenthesized suffix: e.g. "Sun Rays x6", "Legs 2x", "Arms - make 2"
+  const bareMatch = trimmed.match(TRAILING_BARE_REPEAT_RE);
+  if (bareMatch) {
+    const count = extractRepeatFromHeadingText(bareMatch[0]);
+    const cleaned = trimmed.slice(0, bareMatch.index).trim();
+    if (cleaned && count) {
+      return { name: cleaned, repeatCount: count };
+    }
+  }
+
+  return { name: trimmed };
+}
+
+const PURE_REPEAT_LINE_RE = new RegExp(
+  `^(?:(?:make|crochet|work)\\s+(${NUM_TOKEN_SRC})(?:\\s+(?:pieces?|pcs|total|in\\s+total|of\\s+(?:these|them)))?|(?:repeat|do)\\s+(?:this\\s+)?(?:section|part|piece|pattern)?\\s*(${NUM_TOKEN_SRC})\\s+times|(?:x|×)\\s*(${NUM_TOKEN_SRC})|(${NUM_TOKEN_SRC})\\s*(?:x|×))\\.?$`,
+  'i'
+);
+
+const NOTE_MAKE_COUNT_RE = new RegExp(
+  `^(?:make|crochet)\\s+(${NUM_TOKEN_SRC})(?:\\s+([a-zA-Z]+))?`,
+  'i'
+);
+
+const NOTE_REPEAT_SECTION_RE = new RegExp(
+  `^(?:repeat|do)\\s+(?:this\\s+)?(?:section|part|piece|pattern)\\s+(${NUM_TOKEN_SRC})\\s+times\\b`,
+  'i'
+);
+
+const NOTE_MAKE_SECOND_RE =
+  /^make\s+(?:a\s+second|another|one\s+more)\b/i;
+
+function extractSectionNoteRepeatCount(
+  line: string,
+  position: 'before' | 'after'
+): { count: number; isPureCountLine: boolean } | null {
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+
+  const pureMatch = trimmed.match(PURE_REPEAT_LINE_RE);
+  if (pureMatch) {
+    const token = pureMatch[1] || pureMatch[2] || pureMatch[3] || pureMatch[4];
+    const count = parseRepeatNumber(token);
+    if (count !== undefined) {
+      return { count, isPureCountLine: true };
+    }
+  }
+
+  const repeatSecMatch = trimmed.match(NOTE_REPEAT_SECTION_RE);
+  if (repeatSecMatch) {
+    const count = parseRepeatNumber(repeatSecMatch[1]);
+    if (count !== undefined) {
+      return { count, isPureCountLine: false };
+    }
+  }
+
+  const makeMatch = trimmed.match(NOTE_MAKE_COUNT_RE);
+  if (makeMatch) {
+    const count = parseRepeatNumber(makeMatch[1]);
+    const nextWord = makeMatch[2] || '';
+    if (count !== undefined && (!nextWord || !STITCH_NOUN_RE.test(nextWord))) {
+      // Allow phrases like "Make 2 in beige yarn.", "Make 6 rays.", "Make 2 pieces"
+      return { count, isPureCountLine: false };
+    }
+  }
+
+  if (position === 'after' && NOTE_MAKE_SECOND_RE.test(trimmed)) {
+    return { count: 2, isPureCountLine: false };
+  }
+
+  return null;
+}
 
 const COMMON_NON_PART_HEADINGS = new Set([
   'materials',
@@ -184,7 +332,7 @@ function toTitleCase(allCaps: string): string {
 }
 
 type HeadingMatch =
-  | { kind: 'part'; name: string }
+  | { kind: 'part'; name: string; repeatCount?: number }
   | { kind: 'non-part' }
   | null;
 
@@ -202,11 +350,13 @@ function classifyHeadingLine(line: string): HeadingMatch {
   if (/[*\[\]]/.test(trimmed)) return null;
 
   // 1. Check ALL-CAPS heading with optional parenthetical note
-  // e.g. "HEAD (in light gray yarn)", "ARM (make 2, start in light gray yarn)", "ASSEMBLY", "YOU WILL NEED"
+  // e.g. "HEAD (in light gray yarn)", "ARM (make 2, start in light gray yarn)", "SUN RAYS x6", "ASSEMBLY", "YOU WILL NEED"
   const capsMatch = trimmed.match(ALL_CAPS_SECTION_RE);
   if (capsMatch) {
-    const base = capsMatch[1].trim();
+    const rawBase = capsMatch[1].trim();
     const parenNote = capsMatch[2]?.trim();
+    const parsedBase = parsePartNameAndRepeat(rawBase);
+    const base = parsedBase.name;
     const baseWords = base.split(/\s+/);
 
     if (
@@ -221,40 +371,65 @@ function classifyHeadingLine(line: string): HeadingMatch {
       }
 
       const prettyBase = toTitleCase(base);
-      if (parenNote) {
-        // Keep make count if present inside note: e.g. "(make 2, in pink yarn)" -> "Shoes (make 2)"
-        const makeMatch = parenNote.match(/\b(make\s*\d+|x\s*\d+|\d+\s*x)\b/i);
-        if (makeMatch) {
-          return { kind: 'part', name: `${prettyBase} (${makeMatch[1].toLowerCase()})` };
-        }
-        return { kind: 'part', name: prettyBase };
-      }
-      return { kind: 'part', name: prettyBase };
+      const repeatCount =
+        parsedBase.repeatCount ??
+        (parenNote ? extractRepeatFromHeadingText(parenNote) : undefined);
+
+      return repeatCount && repeatCount > 1
+        ? { kind: 'part', name: prettyBase, repeatCount }
+        : { kind: 'part', name: prettyBase };
     }
   }
 
-  // 2. Check Title-Case part heading without commas or stitch abbreviations
-  if (trimmed.length > 48 || /,/.test(trimmed)) return null;
+  // 2. Check Title-Case part heading without stitch abbreviations
+  if (trimmed.length > 64) return null;
   if (/\b(?:sc|inc|dec|hdc|dc|tr|sl\s*st|slst|ch|mr|blo|flo|fo)\b/i.test(trimmed)) return null;
 
   const titleMatch = trimmed.match(TITLE_SECTION_RE);
   if (!titleMatch) return null;
   const candidate = titleMatch[1].trim();
   if (!candidate || !/^[A-Z]/.test(candidate)) return null;
-  if (COMMON_NON_PART_HEADINGS.has(candidate.toLowerCase())) {
+
+  // Allow parenthetical repeat/yarn notes like "Sun Rays (make 6)" or "Shoes (make 2, pink)"
+  const parenIdx = candidate.indexOf('(');
+  const beforeParen = parenIdx >= 0 ? candidate.slice(0, parenIdx).trim() : candidate;
+  const parenContent =
+    parenIdx >= 0 ? candidate.slice(parenIdx + 1).replace(/\)\s*$/, '').trim() : undefined;
+
+  if (/,/.test(beforeParen)) return null;
+
+  const parsedBefore = parsePartNameAndRepeat(beforeParen);
+  const cleanName = parsedBefore.name;
+  if (!cleanName || !/^[A-Z]/.test(cleanName)) return null;
+  if (COMMON_NON_PART_HEADINGS.has(cleanName.toLowerCase())) {
     return { kind: 'non-part' };
   }
-  if (INSTRUCTION_HEADING_REJECT_RE.test(candidate)) return null;
+  if (INSTRUCTION_HEADING_REJECT_RE.test(cleanName)) return null;
 
-  const wordCount = candidate.split(/\s+/).length;
+  const wordCount = cleanName.split(/\s+/).length;
   if (wordCount > 4) return null;
 
+  const repeatCount =
+    parsedBefore.repeatCount ??
+    (parenContent ? extractRepeatFromHeadingText(parenContent) : undefined);
+
   const endsWithColon = trimmed.endsWith(':');
-  const hasMakeCount = /\((?:make\s*\d+|x\s*\d+|\d+\s*x)\)/i.test(candidate);
-  const isTitleLike = /^[A-Z][a-z]+(?:\s+[A-Z0-9(][a-zA-Z0-9)&/-]*)*$/.test(candidate);
+  const hasMakeCount = Boolean(repeatCount && repeatCount > 1);
+  const isTitleLike = /^[A-Z][a-z]+(?:\s+[A-Z0-9][a-zA-Z0-9&/-]*)*$/.test(cleanName);
+
+  // If there's a parenthetical without a repeat count and without a colon, only accept if it's a short yarn/color note
+  if (parenContent && !hasMakeCount && !endsWithColon && !/\byarn|colou?r|hook|in\s+/i.test(parenContent)) {
+    return null;
+  }
 
   if (endsWithColon || hasMakeCount || isTitleLike) {
-    return { kind: 'part', name: candidate };
+    const displayName =
+      /^[A-Z0-9\s/&'-]+$/.test(cleanName) && /[A-Z]{2,}/.test(cleanName)
+        ? toTitleCase(cleanName)
+        : cleanName;
+    return repeatCount && repeatCount > 1
+      ? { kind: 'part', name: displayName, repeatCount }
+      : { kind: 'part', name: displayName };
   }
 
   return null;
@@ -375,6 +550,7 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
     .split('\n');
 
   const pending: PendingRound[] = [];
+  const sectionRepeats = new Map<string, number>();
   let currentSection = 'Main';
   let sawAnySection = false;
   let inNonPatternBlock = false;
@@ -414,6 +590,21 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
   const recordBetweenRoundLine = (line: string) => {
     if (inNonPatternBlock) return;
     const isBeforeFirstRound = !lastAcceptedInSection;
+
+    const repeatFromNote = extractSectionNoteRepeatCount(
+      line,
+      isBeforeFirstRound ? 'before' : 'after'
+    );
+    if (repeatFromNote) {
+      if (!sectionRepeats.has(currentSection)) {
+        sectionRepeats.set(currentSection, repeatFromNote.count);
+      }
+      if (isBeforeFirstRound && repeatFromNote.isPureCountLine) {
+        hadBlankLine = false;
+        return;
+      }
+    }
+
     if (isIgnoredNoteLine(line, isBeforeFirstRound, sawAnySection)) return;
 
     const entry: NoteLine = { text: line, precededByBlank: hadBlankLine };
@@ -447,6 +638,9 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
       lastAcceptedInSection = null;
       if (heading.kind === 'part') {
         currentSection = heading.name;
+        if (heading.repeatCount && heading.repeatCount > 1) {
+          sectionRepeats.set(currentSection, heading.repeatCount);
+        }
         sawAnySection = true;
         inNonPatternBlock = false;
         sectionHasExplicitPrefix = false;
@@ -606,9 +800,18 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
   const sections: ParsedSection[] = sawAnySection
     ? Array.from(sectionsMap.entries())
         .filter(([, rounds]) => rounds.length > 0)
-        .map(([name, rounds]) => ({ name, rounds }))
+        .map(([name, rounds]) => {
+          const repeatCount = sectionRepeats.get(name);
+          return repeatCount && repeatCount > 1
+            ? { name, rounds, repeatCount }
+            : { name, rounds };
+        })
     : allRounds.length > 0
-      ? [{ name: 'Main', rounds: allRounds }]
+      ? [
+          sectionRepeats.get('Main') && sectionRepeats.get('Main')! > 1
+            ? { name: 'Main', rounds: allRounds, repeatCount: sectionRepeats.get('Main') }
+            : { name: 'Main', rounds: allRounds },
+        ]
       : [];
 
   return {

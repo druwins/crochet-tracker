@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Circle, Copy, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Circle, Copy, Minus, Plus, Repeat2, Trash2 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
-import { createId, type ProjectPart } from '../types';
+import {
+  MAX_PART_REPEATS,
+  createId,
+  getPartCompletedRepeats,
+  getPartRepeatCount,
+  isPartCompleted,
+  togglePartCompleted,
+  updatePartRepeatCount,
+  type ProjectPart,
+} from '../types';
+import { parsePartNameAndRepeat } from '../lib/patternParser';
 
 interface PartsSheetModalProps {
   open: boolean;
@@ -21,11 +31,20 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
   onUpdateParts,
 }) => {
   const [newPartName, setNewPartName] = useState('');
+  const [newPartRepeats, setNewPartRepeats] = useState('1');
 
   const handleAddPart = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = newPartName.trim();
+    const parsedName = parsePartNameAndRepeat(newPartName);
+    const trimmed = parsedName.name.trim();
     if (!trimmed) return;
+
+    const explicitQty = parseInt(newPartRepeats, 10);
+    const qty =
+      !Number.isNaN(explicitQty) && explicitQty > 1
+        ? Math.min(MAX_PART_REPEATS, explicitQty)
+        : parsedName.repeatCount ?? 1;
+
     const part: ProjectPart = {
       id: createId('part'),
       name: trimmed,
@@ -33,16 +52,25 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
       stitchCounter: 0,
       rounds: [],
       completed: false,
+      ...(qty > 1 ? { repeatCount: qty, completedRepeats: 0 } : {}),
     };
     onUpdateParts([...parts, part], part.id);
     setNewPartName('');
+    setNewPartRepeats('1');
   };
 
   const handleRename = (partId: string, name: string) => {
     onUpdateParts(parts.map((p) => (p.id === partId ? { ...p, name } : p)));
   };
 
+  const handleChangeRepeats = (partId: string, nextRepeats: number) => {
+    onUpdateParts(
+      parts.map((p) => (p.id === partId ? updatePartRepeatCount(p, nextRepeats) : p))
+    );
+  };
+
   const handleDuplicate = (part: ProjectPart) => {
+    const rc = getPartRepeatCount(part);
     const copy: ProjectPart = {
       ...part,
       id: createId('part'),
@@ -50,6 +78,7 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
       currentRound: 1,
       stitchCounter: 0,
       completed: false,
+      ...(rc > 1 ? { repeatCount: rc, completedRepeats: 0 } : {}),
       rounds: part.rounds.map((r) => ({ ...r, id: createId('rnd') })),
     };
     const idx = parts.findIndex((p) => p.id === part.id);
@@ -59,7 +88,7 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
   };
 
   const handleToggleDone = (partId: string) => {
-    onUpdateParts(parts.map((p) => (p.id === partId ? { ...p, completed: !p.completed } : p)));
+    onUpdateParts(parts.map((p) => (p.id === partId ? togglePartCompleted(p) : p)));
   };
 
   const handleDelete = (partId: string) => {
@@ -73,7 +102,7 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
     <ModalDialog
       open={open}
       title="Project Parts"
-      subtitle="Track separate pieces like Head, Body, or duplicate Arms"
+      subtitle="Track separate pieces like Head, Body, or sections made multiple times (e.g. 2 legs, 6 sun rays)"
       onClose={onClose}
     >
       <div className="form-stack">
@@ -81,10 +110,24 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
           <input
             type="text"
             className="text-input"
-            placeholder="Add part (e.g. Left Ear, Tail, Sleeve)"
+            placeholder="Part name (e.g. Sun Rays, Legs)"
             value={newPartName}
             onChange={(e) => setNewPartName(e.target.value)}
           />
+          <label className="add-part-qty-wrap" title="How many times to make this section">
+            <span className="add-part-qty-prefix" aria-hidden="true">
+              ×
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={MAX_PART_REPEATS}
+              className="text-input add-part-qty-input"
+              aria-label="How many times to make this section"
+              value={newPartRepeats}
+              onChange={(e) => setNewPartRepeats(e.target.value)}
+            />
+          </label>
           <button type="submit" className="btn btn-primary" disabled={!newPartName.trim()}>
             <Plus size={18} />
             Add
@@ -94,19 +137,22 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
         <div className="parts-manage-list">
           {parts.map((part) => {
             const isActive = part.id === activePartId;
+            const repeatCount = getPartRepeatCount(part);
+            const completedRepeats = getPartCompletedRepeats(part);
+            const partDone = isPartCompleted(part);
             return (
               <div
                 key={part.id}
-                className={`part-manage-row ${isActive ? 'is-active' : ''} ${part.completed ? 'is-done' : ''}`}
+                className={`part-manage-row ${isActive ? 'is-active' : ''} ${partDone ? 'is-done' : ''}`}
               >
                 <button
                   type="button"
                   className="icon-btn"
-                  aria-label={part.completed ? 'Mark part in progress' : 'Mark part complete'}
-                  title={part.completed ? 'Completed' : 'Mark complete'}
+                  aria-label={partDone ? 'Mark part in progress' : 'Mark part complete'}
+                  title={partDone ? 'Completed' : 'Mark complete'}
                   onClick={() => handleToggleDone(part.id)}
                 >
-                  {part.completed ? (
+                  {partDone ? (
                     <CheckCircle2 size={20} className="done-icon" />
                   ) : (
                     <Circle size={20} />
@@ -123,17 +169,47 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
                     onFocus={() => onSelectPart(part.id)}
                   />
                   <span className="part-manage-meta">
+                    {repeatCount > 1 ? `${completedRepeats}/${repeatCount} pieces · ` : ''}
                     Round {part.currentRound}
                     {part.rounds.length > 0 ? ` of ${part.rounds.length}` : ''}
                     {part.bookmark?.label ? ` · ${part.bookmark.label}` : ''}
                   </span>
                 </div>
 
+                <div
+                  className={`part-repeat-stepper ${repeatCount > 1 ? 'is-multi' : ''}`}
+                  role="group"
+                  aria-label={`Quantity for ${part.name}`}
+                  title="How many times to make this section"
+                >
+                  <button
+                    type="button"
+                    className="part-repeat-step-btn"
+                    aria-label={`Decrease quantity for ${part.name}`}
+                    disabled={repeatCount <= 1}
+                    onClick={() => handleChangeRepeats(part.id, repeatCount - 1)}
+                  >
+                    <Minus size={12} />
+                  </button>
+                  <span className="part-repeat-step-val">
+                    {repeatCount > 1 && <Repeat2 size={11} aria-hidden="true" />}×{repeatCount}
+                  </span>
+                  <button
+                    type="button"
+                    className="part-repeat-step-btn"
+                    aria-label={`Increase quantity for ${part.name}`}
+                    disabled={repeatCount >= MAX_PART_REPEATS}
+                    onClick={() => handleChangeRepeats(part.id, repeatCount + 1)}
+                  >
+                    <Plus size={12} />
+                  </button>
+                </div>
+
                 <div className="inline-btns">
                   <button
                     type="button"
                     className="icon-btn"
-                    title="Duplicate part (e.g. second arm)"
+                    title="Duplicate as a separate part"
                     aria-label={`Duplicate ${part.name}`}
                     onClick={() => handleDuplicate(part)}
                   >
