@@ -88,8 +88,12 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   onClose,
 }) => {
   const enteredFullscreenRef = useRef(false);
+  const stitchInputRef = useRef<HTMLInputElement | null>(null);
+  const cancelStitchEditRef = useRef(false);
   const [dimMode, setDimMode] = useState<boolean>(getSavedDimPreference);
   const [landscapeLocked, setLandscapeLocked] = useState(false);
+  const [editingStitches, setEditingStitches] = useState(false);
+  const [draftStitches, setDraftStitches] = useState('');
   const [stepAnim, setStepAnim] = useState<{ key: number; dir: 'next' | 'prev' } | null>(null);
   const [burstState, setBurstState] = useState<{ key: number; target: 'primary' | 'secondary' }>({
     key: 0,
@@ -152,6 +156,49 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   const stitchFeatureAriaLabel = parsedStitchTotal
     ? `Total in ${stepUnitLabel}: ${parsedStitchTotal.value}${parsedStitchTotal.unit ? ` ${parsedStitchTotal.unit}` : ''}`
     : undefined;
+  const showDonePartBtn = !isLastListedRound && (repeatCount > 1 || partDone);
+
+  useEffect(() => {
+    setEditingStitches(false);
+  }, [activePart.id, activePart.currentRound]);
+
+  const openStitchEditor = () => {
+    cancelStitchEditRef.current = false;
+    setDraftStitches(activePart.stitchCounter > 0 ? String(activePart.stitchCounter) : '');
+    setEditingStitches(true);
+  };
+
+  const cancelStitchEdit = () => {
+    cancelStitchEditRef.current = true;
+    setEditingStitches(false);
+  };
+
+  const commitStitchDraft = () => {
+    const trimmed = draftStitches.trim();
+    if (trimmed === '') {
+      if (activePart.stitchCounter !== 0) {
+        hapticTap(6);
+        onChangeStitchCounter(0);
+      }
+      setEditingStitches(false);
+      return;
+    }
+    const parsed = parseInt(trimmed, 10);
+    if (!Number.isNaN(parsed)) {
+      const safe = Math.max(0, Math.min(9999, parsed));
+      if (safe !== activePart.stitchCounter) {
+        hapticTap(8);
+        onChangeStitchCounter(safe);
+      }
+    }
+    setEditingStitches(false);
+  };
+
+  const handleStitchFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    cancelStitchEditRef.current = true;
+    commitStitchDraft();
+  };
 
   const triggerAdvanceAnimation = (target: 'primary' | 'secondary' = 'primary') => {
     setStepAnim((prev) => ({ key: (prev?.key ?? 0) + 1, dir: 'next' }));
@@ -289,15 +336,16 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return;
+      const target = e.target as HTMLElement | null;
+      const isInteractive =
+        target && (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
+      if (isInteractive) return;
+
       if (e.key === 'Escape') {
         e.preventDefault();
         keyboardHandlersRef.current.onClose();
         return;
       }
-      const target = e.target as HTMLElement | null;
-      const isInteractive =
-        target && (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
-      if (isInteractive) return;
 
       if (e.key === 'ArrowRight') {
         e.preventDefault();
@@ -535,62 +583,23 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
 
                   {parsedStitchTotal && (
                     <div
-                      className={`focus-stitch-feature ${stitchTargetReached ? 'is-target-reached' : ''} ${stitchTargetExceeded ? 'is-target-exceeded' : ''}`}
+                      className={`focus-stitch-total-subtle ${stitchTargetReached ? 'is-target-reached' : ''}`}
                       aria-label={stitchFeatureAriaLabel}
                     >
-                      <div className="focus-stitch-feature-row">
-                        <div className="focus-stitch-feature-main">
-                          <span
-                            className={`focus-stitch-feature-value ${parsedStitchTotal.unit === null ? 'is-text-value' : ''}`}
-                          >
-                            {parsedStitchTotal.value}
-                          </span>
-                          <div className="focus-stitch-feature-copy">
-                            {parsedStitchTotal.unit && (
-                              <span className="focus-stitch-feature-unit">
-                                {parsedStitchTotal.unit}
-                              </span>
-                            )}
-                            <span className="focus-stitch-feature-context">
-                              Total in {stepUnitLabel}
-                            </span>
-                          </div>
-                        </div>
-
-                        {((stitchCountDelta !== null && stitchCountDelta !== 0) ||
-                          (targetStitchNumber !== undefined && activePart.stitchCounter > 0)) && (
-                          <div className="focus-stitch-feature-aside">
-                            {stitchCountDelta !== null && stitchCountDelta !== 0 && (
-                              <span
-                                className={`focus-stitch-delta ${stitchCountDelta > 0 ? 'is-inc' : 'is-dec'}`}
-                                title={`${stitchCountDelta > 0 ? '+' : ''}${stitchCountDelta} compared to ${prevStep?.label ?? 'previous'}`}
-                              >
-                                {stitchCountDelta > 0
-                                  ? `+${stitchCountDelta}`
-                                  : `−${Math.abs(stitchCountDelta)}`}
-                              </span>
-                            )}
-                            {targetStitchNumber !== undefined && activePart.stitchCounter > 0 && (
-                              <span className="focus-stitch-live-tally">
-                                {stitchTargetReached && (
-                                  <Check size={13} strokeWidth={3} aria-hidden="true" />
-                                )}
-                                <span>
-                                  {activePart.stitchCounter}/{targetStitchNumber}
-                                </span>
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {targetStitchNumber !== undefined && activePart.stitchCounter > 0 && (
-                        <div className="focus-stitch-feature-bar" aria-hidden="true">
-                          <div
-                            className="focus-stitch-feature-bar-fill"
-                            style={{ width: `${stitchCounterPct}%` }}
-                          />
-                        </div>
+                      <span className="focus-stitch-total-num">{parsedStitchTotal.value}</span>
+                      <span className="focus-stitch-total-label">
+                        {parsedStitchTotal.unit ? `${parsedStitchTotal.unit} in ` : 'in '}
+                        {stepUnitLabel}
+                      </span>
+                      {stitchCountDelta !== null && stitchCountDelta !== 0 && (
+                        <span
+                          className={`focus-stitch-delta ${stitchCountDelta > 0 ? 'is-inc' : 'is-dec'}`}
+                          title={`${stitchCountDelta > 0 ? '+' : ''}${stitchCountDelta} compared to ${prevStep?.label ?? 'previous'}`}
+                        >
+                          {stitchCountDelta > 0
+                            ? `+${stitchCountDelta}`
+                            : `−${Math.abs(stitchCountDelta)}`}
+                        </span>
                       )}
                     </div>
                   )}
@@ -870,7 +879,7 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
             </button>
           )}
 
-          <div className="focus-secondary-row">
+          <div className={`focus-secondary-row ${showDonePartBtn ? 'has-part-done-btn' : ''}`}>
             <button
               type="button"
               className="focus-prev-btn"
@@ -883,40 +892,136 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
             </button>
 
             <div
-              className={`focus-stitch-counter ${stitchTargetReached ? 'is-target-reached' : ''} ${stitchTargetExceeded ? 'is-target-exceeded' : ''}`}
+              className={`focus-stitch-counter ${stitchTargetReached ? 'is-target-reached' : ''} ${stitchTargetExceeded ? 'is-target-exceeded' : ''} ${editingStitches ? 'is-editing' : ''}`}
               role="group"
               aria-label="Stitch counter"
             >
-              <button
-                type="button"
-                className="focus-stitch-tap"
-                aria-label={
-                  targetStitchNumber !== undefined
-                    ? `Increment stitch counter, ${activePart.stitchCounter} of ${targetStitchNumber}`
-                    : `Increment stitch counter, ${activePart.stitchCounter}`
-                }
-                onClick={() => {
-                  hapticTap(6);
-                  onChangeStitchCounter(activePart.stitchCounter + 1);
-                }}
-              >
-                <span className="focus-stitch-tap-label">Stitches</span>
-                <span className="focus-stitch-tap-val">
-                  {activePart.stitchCounter}
-                  {targetStitchNumber !== undefined && (
-                    <span className="focus-stitch-tap-target">/{targetStitchNumber}</span>
+              {editingStitches ? (
+                <form className="focus-stitch-edit-form" onSubmit={handleStitchFormSubmit}>
+                  <div className="focus-stitch-edit-field">
+                    <span className="focus-stitch-tap-label">Stitches done</span>
+                    <div className="focus-stitch-input-wrap">
+                      <input
+                        ref={stitchInputRef}
+                        type="number"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        min={0}
+                        max={9999}
+                        className="focus-stitch-input"
+                        aria-label={
+                          targetStitchNumber !== undefined
+                            ? `Enter stitches done out of ${targetStitchNumber}`
+                            : 'Enter stitches done'
+                        }
+                        placeholder="0"
+                        value={draftStitches}
+                        onChange={(e) => setDraftStitches(e.target.value)}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onBlur={() => {
+                          if (cancelStitchEditRef.current) {
+                            cancelStitchEditRef.current = false;
+                            return;
+                          }
+                          commitStitchDraft();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            cancelStitchEdit();
+                          }
+                        }}
+                        autoFocus
+                      />
+                      {targetStitchNumber !== undefined && (
+                        <span className="focus-stitch-tap-target">/ {targetStitchNumber}</span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="focus-stitch-cancel"
+                    aria-label="Cancel stitch edit"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={cancelStitchEdit}
+                  >
+                    <X size={16} />
+                  </button>
+                  <button
+                    type="submit"
+                    className="focus-stitch-confirm"
+                    aria-label="Save stitch count"
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <Check size={18} strokeWidth={2.6} />
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="focus-stitch-tap"
+                    aria-label={
+                      targetStitchNumber !== undefined
+                        ? `Enter stitches done, currently ${activePart.stitchCounter} of ${targetStitchNumber}`
+                        : `Enter stitches done, currently ${activePart.stitchCounter}`
+                    }
+                    title="Tap to enter number of stitches done"
+                    onClick={openStitchEditor}
+                  >
+                    <span className="focus-stitch-tap-meta">
+                      <span className="focus-stitch-tap-label">Stitches</span>
+                      <span className="focus-stitch-tap-hint">Tap to enter</span>
+                    </span>
+                    <span className="focus-stitch-tap-val">
+                      {stitchTargetReached && (
+                        <Check size={16} strokeWidth={3} className="focus-stitch-done-icon" aria-hidden="true" />
+                      )}
+                      <span>{activePart.stitchCounter}</span>
+                      {targetStitchNumber !== undefined && (
+                        <span className="focus-stitch-tap-target">/ {targetStitchNumber}</span>
+                      )}
+                    </span>
+                  </button>
+
+                  {activePart.stitchCounter > 0 && (
+                    <button
+                      type="button"
+                      className="focus-stitch-reset"
+                      aria-label="Reset stitch counter"
+                      title="Reset stitch counter to 0"
+                      onClick={() => {
+                        hapticTap(6);
+                        onChangeStitchCounter(0);
+                      }}
+                    >
+                      <RotateCcw size={15} />
+                    </button>
                   )}
-                </span>
-              </button>
-              {activePart.stitchCounter > 0 && (
-                <button
-                  type="button"
-                  className="focus-stitch-reset"
-                  aria-label="Reset stitch counter"
-                  onClick={() => onChangeStitchCounter(0)}
-                >
-                  <RotateCcw size={15} />
-                </button>
+
+                  <button
+                    type="button"
+                    className="focus-stitch-inc"
+                    aria-label="Add 1 stitch"
+                    title="Add 1 stitch"
+                    onClick={() => {
+                      hapticTap(6);
+                      onChangeStitchCounter(activePart.stitchCounter + 1);
+                    }}
+                  >
+                    <Plus size={19} strokeWidth={2.5} />
+                  </button>
+                </>
+              )}
+
+              {targetStitchNumber !== undefined && activePart.stitchCounter > 0 && (
+                <div className="focus-stitch-counter-progress" aria-hidden="true">
+                  <div
+                    className="focus-stitch-counter-progress-fill"
+                    style={{ width: `${stitchCounterPct}%` }}
+                  />
+                </div>
               )}
             </div>
 
