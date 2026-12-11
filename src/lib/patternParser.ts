@@ -1,4 +1,11 @@
 import { createId, MAX_PART_REPEATS, type RoundStep } from '../types';
+import {
+  extractSuppliesFromText,
+  hasParsedSupplies,
+  type ParsedSupplies,
+} from './suppliesParser';
+
+export type { ParsedSupplies };
 
 export interface ParseOptions {
   expandRanges?: boolean;
@@ -14,6 +21,8 @@ export interface ParsedSection {
 export interface ParseResult {
   rounds: RoundStep[];
   sections: ParsedSection[];
+  /** Extracted hooks, yarns, and notions from "You will need" / "Materials" / metadata lines */
+  supplies?: ParsedSupplies;
 }
 
 // Matches round/row headers like:
@@ -189,6 +198,7 @@ function extractSectionNoteRepeatCount(
 const COMMON_NON_PART_HEADINGS = new Set([
   'materials',
   'materials needed',
+  'materials list',
   'you will need',
   'what you will need',
   'abbreviations',
@@ -196,7 +206,9 @@ const COMMON_NON_PART_HEADINGS = new Set([
   'note',
   'gauge',
   'supplies',
+  'supplies needed',
   'tools',
+  'tools and materials',
   'yarn',
   'assembly',
   'finishing',
@@ -207,7 +219,45 @@ const COMMON_NON_PART_HEADINGS = new Set([
   'special stitches',
   'tips',
   'tip',
+  // Common web/blog UI boilerplate from copy-pasting free patterns
+  'subscribe',
+  'sign up',
+  'email address',
+  'email',
+  'newsletter',
+  'comments',
+  'leave a reply',
+  'leave a comment',
+  'related posts',
+  'you may also like',
+  'table of contents',
+  'jump to pattern',
+  'jump to recipe',
+  'pin it',
+  'pin this',
+  'share',
+  'share this',
+  'print',
+  'print pattern',
+  'privacy policy',
+  'advertisement',
+  'sponsored',
+  'video tutorial',
+  'printable pdf',
+  'shop',
+  'search',
+  'menu',
 ]);
+
+// Prose-only assembly/finishing headings and blog newsletter CTAs that should terminate the prior section
+const NON_PART_HEADING_PREFIX_RE =
+  /^(?:attaching\b|assembling\b|assembly\b|finishing\b|sewing\b|embroidering\b|putting\s+together\b|how\s+to\s+(?:assemble|attach|sew|finish)\b|want\s+more\s+free\s+patterns\b|join\s+(?:my|our|the)\s+newsletter\b|sign\s+up\s+for\s+(?:my|our|the)?\s*(?:free\s+)?newsletter\b|subscribe\s+to\s+(?:my|our|the)\s+newsletter\b)/i;
+
+const TITLE_CONNECTOR_WORD = '(?:and|or|of|the|for|with|in|on|to|&)';
+const TITLE_CAP_WORD = "[A-Z][a-zA-Z0-9']*(?:/[A-Z][a-zA-Z0-9']*)*";
+const TITLE_LIKE_HEADING_RE = new RegExp(
+  `^${TITLE_CAP_WORD}(?:\\s+(?:${TITLE_CONNECTOR_WORD}|${TITLE_CAP_WORD}|\\d+))*$`
+);
 
 // Between-round / finishing / setup phrases that must never be mistaken for a new part heading
 // (even if written in ALL CAPS, Title Case, or followed by a colon).
@@ -344,6 +394,9 @@ function classifyHeadingLine(line: string): HeadingMatch {
   if (/^(?:r(?:nds?|ounds?|ows?|ds?)|r)\s*\.?\s*\d+/i.test(trimmed)) return null;
   // Don't treat "NOTE: Use a size..." or between-round instructions ("Fasten Off", "Change color:", "Join legs:") as part headings
   if (/^(?:note|tip|warning)\s*:/i.test(trimmed)) return null;
+  if (NON_PART_HEADING_PREFIX_RE.test(trimmed)) {
+    return { kind: 'non-part' };
+  }
   if (INSTRUCTION_HEADING_REJECT_RE.test(trimmed)) return null;
   // Don't treat bulleted assembly lines or stitch instructions as headings
   if (/^[–—•\-*]\s/.test(trimmed)) return null;
@@ -415,7 +468,7 @@ function classifyHeadingLine(line: string): HeadingMatch {
 
   const endsWithColon = trimmed.endsWith(':');
   const hasMakeCount = Boolean(repeatCount && repeatCount > 1);
-  const isTitleLike = /^[A-Z][a-z]+(?:\s+[A-Z0-9][a-zA-Z0-9&/-]*)*$/.test(cleanName);
+  const isTitleLike = TITLE_LIKE_HEADING_RE.test(cleanName);
 
   // If there's a parenthetical without a repeat count and without a colon, only accept if it's a short yarn/color note
   if (parenContent && !hasMakeCount && !endsWithColon && !/\byarn|colou?r|hook|in\s+/i.test(parenContent)) {
@@ -542,6 +595,70 @@ function formatNoteLines(entries: NoteLine[]): string | undefined {
   return result.trim() || undefined;
 }
 
+function extractSectionKeywords(sectionName: string): string[] {
+  const stopWords = new Set(['and', 'or', 'of', 'the', 'for', 'with', 'in', 'on', 'to', 'main', 'part', 'piece']);
+  return sectionName
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w))
+    .filter((w) => w.length >= 3 && !stopWords.has(w));
+}
+
+function textMentionsKeyword(text: string, keywords: string[]): boolean {
+  const lower = text.toLowerCase();
+  return keywords.some((kw) => new RegExp(`\\b${kw}s?\\b`, 'i').test(lower));
+}
+
+/**
+ * If a pattern places a short setup/stuffing note right above the next section heading
+ * (separated by a blank line from the previous part's finishing note) and that note
+ * explicitly names the upcoming part (e.g. "Stuff the first half of the leg only." above "Leg"),
+ * move it from the previous part's afterNote to the new part's beforeNote.
+ */
+function rescueTrailingPreHeadingNotes(
+  prevLastRound: PendingRound | null,
+  prevSectionName: string,
+  nextSectionName: string
+): NoteLine[] {
+  if (!prevLastRound || prevLastRound.afterNoteLines.length === 0) return [];
+
+  let splitIdx = -1;
+  for (let i = prevLastRound.afterNoteLines.length - 1; i >= 0; i--) {
+    if (prevLastRound.afterNoteLines[i].precededByBlank) {
+      splitIdx = i;
+      break;
+    }
+  }
+  if (splitIdx < 0) return [];
+
+  const candidateLines = prevLastRound.afterNoteLines.slice(splitIdx);
+  if (candidateLines.length === 0 || candidateLines.length > 2) return [];
+
+  const candidateText = candidateLines.map((l) => l.text).join(' ');
+  if (/\b(?:fasten\s+off|finish\s+off|bind\s+off|sew\s+the\s+remaining|close\s+the\s+hole)\b/i.test(candidateText)) {
+    return [];
+  }
+
+  const nextKeywords = extractSectionKeywords(nextSectionName);
+  if (nextKeywords.length === 0) return [];
+  const prevKeywords = extractSectionKeywords(prevSectionName).filter(
+    (kw) => !nextKeywords.includes(kw)
+  );
+
+  if (
+    textMentionsKeyword(candidateText, nextKeywords) &&
+    !textMentionsKeyword(candidateText, prevKeywords)
+  ) {
+    prevLastRound.afterNoteLines.splice(splitIdx);
+    return candidateLines.map((l, idx) => ({
+      text: l.text,
+      precededByBlank: idx === 0 ? false : l.precededByBlank,
+    }));
+  }
+
+  return [];
+}
+
 export function parseCrochetPatternText(rawText: string, options: ParseOptions = {}): ParseResult {
   const expandRanges = options.expandRanges ?? true;
   const lines = rawText
@@ -633,8 +750,12 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
     const heading = classifyHeadingLine(line);
     if (heading) {
       flushPending();
+      const rescuedBeforeNotes =
+        heading.kind === 'part'
+          ? rescueTrailingPreHeadingNotes(lastAcceptedInSection, currentSection, heading.name)
+          : [];
       hadBlankLine = false;
-      pendingBeforeNotes = [];
+      pendingBeforeNotes = rescuedBeforeNotes;
       lastAcceptedInSection = null;
       if (heading.kind === 'part') {
         currentSection = heading.name;
@@ -814,8 +935,10 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
         ]
       : [];
 
+  const extractedSupplies = extractSuppliesFromText(rawText);
   return {
     rounds: allRounds,
     sections,
+    ...(hasParsedSupplies(extractedSupplies) ? { supplies: extractedSupplies } : {}),
   };
 }

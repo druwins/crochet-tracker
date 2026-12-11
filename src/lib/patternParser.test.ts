@@ -385,4 +385,117 @@ R1: 6 sc in MR (6)
     expect(parsePartNameAndRepeat('Petals 12x')).toEqual({ name: 'Petals', repeatCount: 12 });
     expect(parsePartNameAndRepeat('Head')).toEqual({ name: 'Head' });
   });
+
+  it('parses a messy web/blog amigurumi pattern with newsletter noise, slashed/connector headings, and supplies', () => {
+    const text = `
+You will need:
+Approx 180g Red Heart Hygge in Rust
+Approx 50g of Ivory worsted weight yarn (I used I Love this Yarn from Hobby Lobby)
+Crochet Hook in Size 4mm
+Tapestry Needle (I recommend a large one for the bulky yarn.)
+Polyfil
+12mm safety eyes
+stitch marker
+
+Abbreviations
+SC- single crochet
+SC INC- single crochet increase (2 SC in each stitch)
+
+Want more Free patterns?
+Join the newsletter for weekly free patterns, tips, and heads up on any sales!
+Email Address
+
+Subscribe
+Nose/Mouth
+Round 1: SC 5 in magic circle.
+Round 2: SC INC in each around. (10)
+Rounds 3-4: SC in each around. (10)
+Fasten off and leave a long tail to sew on to the face.
+
+Body and Head
+Round 1: In a magic circle, 6 SC.
+Round 2: SC INC in each around. (12)
+Rounds 3-4: SC in each around. (12)
+Begin stuffing here.
+Round 5: INV DEC around. (6)
+Fasten off and carefully sew the remaining hole closed.
+
+Stuff the first half of the leg only.
+Leg
+With ivory:
+Round 1: 6 SC in a magic ring
+Round 2: SC INC in each around. (12)
+Change to body color.
+Round 3: SC in each around. (12)
+
+Stuff the first half of the arm only.
+Arm
+With ivory:
+Round 1: 6 SC in a magic ring
+Round 2: SC INC in each around. (12)
+
+Horns (make two)
+Round 1: In a magic circle, 6 SC.
+Round 2-3: SC in each around.
+
+Ears (make two)
+Round 1: In a magic circle, 6 SC.
+Round 2: SC in each around. (6)
+Fasten off and sew the bottom edges together.
+
+Attaching the Hair
+I begin by cutting yarn about 5 inches long. Repeat until the area between the horns is filled.
+    `;
+
+    const result = parseCrochetPatternText(text, { expandRanges: true });
+
+    expect(
+      result.sections.map((s) => ({
+        name: s.name,
+        rounds: s.rounds.length,
+        repeatCount: s.repeatCount,
+      }))
+    ).toEqual([
+      { name: 'Nose/Mouth', rounds: 4, repeatCount: undefined },
+      { name: 'Body and Head', rounds: 5, repeatCount: undefined },
+      { name: 'Leg', rounds: 3, repeatCount: undefined },
+      { name: 'Arm', rounds: 2, repeatCount: undefined },
+      { name: 'Horns', rounds: 3, repeatCount: 2 },
+      { name: 'Ears', rounds: 2, repeatCount: 2 },
+    ]);
+
+    // Pre-heading stuffing notes attach cleanly to Leg and Arm instead of previous parts
+    expect(result.sections[1].rounds[4].afterNote).toBe(
+      'Fasten off and carefully sew the remaining hole closed.'
+    );
+    expect(result.sections[2].rounds[0].beforeNote).toBe(
+      'Stuff the first half of the leg only.\nWith ivory:'
+    );
+    expect(result.sections[3].rounds[0].beforeNote).toBe(
+      'Stuff the first half of the arm only.\nWith ivory:'
+    );
+
+    // Prose-only "Attaching the Hair" does not pollute Ears' final round note
+    expect(result.sections[5].rounds[1].afterNote).toBe(
+      'Fasten off and sew the bottom edges together.'
+    );
+
+    // Supplies extracted from "You will need:"
+    expect(result.supplies).toBeDefined();
+    expect(result.supplies?.hooks).toEqual([{ size: '4.0 mm (G-6)' }]);
+    expect(result.supplies?.yarns).toEqual([
+      { name: 'Red Heart Hygge (Approx 180g)', color: 'Rust' },
+      {
+        name: 'I Love this Yarn from Hobby Lobby (Approx 50g)',
+        weight: '4 — Medium (Worsted)',
+        color: 'Ivory',
+      },
+    ]);
+    expect(result.supplies?.notions).toEqual([
+      'Tapestry Needle (I recommend a large one for the bulky yarn.)',
+      'Polyfil',
+      '12mm safety eyes',
+      'Stitch marker',
+    ]);
+  });
 });

@@ -21,6 +21,8 @@ import {
   formatSuppliesSummary,
   getPartCompletedRepeats,
   getPartRepeatCount,
+  getProjectHooks,
+  getProjectYarns,
   isPartCompleted,
   setPartCompletedRepeats,
   togglePartCompleted,
@@ -31,7 +33,14 @@ import {
   type ProjectPart,
   type WorkspaceTab,
 } from '../types';
-import type { ParsedSection } from '../lib/patternParser';
+import type { ParsedSection, ParsedSupplies } from '../lib/patternParser';
+import {
+  formatSuppliesDetectedSummary,
+  hasParsedSupplies,
+  mergeExtractedHooks,
+  mergeExtractedYarns,
+  mergeNotionsIntoNotes,
+} from '../lib/suppliesParser';
 import type { PdfExtractMode } from '../lib/pdfLayout';
 import { RoundTrackerView } from './RoundTrackerView';
 import { PatternViewer } from './PatternViewer';
@@ -243,10 +252,39 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     setImportModalOpen(true);
   };
 
+  const applyImportedSupplies = (
+    baseProject: CrochetProject,
+    supplies?: ParsedSupplies
+  ): CrochetProject => {
+    if (!hasParsedSupplies(supplies) || !supplies) return baseProject;
+    const nextHooks = mergeExtractedHooks(getProjectHooks(baseProject), supplies.hooks);
+    const nextYarns = mergeExtractedYarns(getProjectYarns(baseProject), supplies.yarns);
+    const nextNotes = mergeNotionsIntoNotes(baseProject.notes, supplies.notions);
+    return {
+      ...baseProject,
+      hooks: nextHooks,
+      yarns: nextYarns,
+      hookSize: nextHooks[0]?.size,
+      yarnInfo: nextYarns[0]
+        ? [nextYarns[0].color, nextYarns[0].name || nextYarns[0].weight || nextYarns[0].material]
+            .filter(Boolean)
+            .join(' · ')
+        : baseProject.yarnInfo,
+      notes: nextNotes || undefined,
+    };
+  };
+
+  const handleImportSuppliesOnly = (supplies: ParsedSupplies) => {
+    if (!hasParsedSupplies(supplies)) return;
+    onUpdateProject(applyImportedSupplies(project, supplies));
+    showToast(`Saved supplies (${formatSuppliesDetectedSummary(supplies)})`);
+  };
+
   const handleImportRoundsIntoActivePart = (
     rounds: ProjectPart['rounds'],
     mode: 'replace' | 'append',
-    detectedRepeatCount?: number
+    detectedRepeatCount?: number,
+    supplies?: ParsedSupplies
   ) => {
     const nextRounds = mode === 'append' ? [...activePart.rounds, ...rounds] : rounds;
     let nextPart: ProjectPart = {
@@ -261,16 +299,24 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     ) {
       nextPart = updatePartRepeatCount(nextPart, detectedRepeatCount);
     }
-    updateActivePart(nextPart);
+    const withPart: CrochetProject = {
+      ...project,
+      parts: project.parts.map((p) => (p.id === nextPart.id ? nextPart : p)),
+    };
+    onUpdateProject(applyImportedSupplies(withPart, supplies));
     setTab('rounds');
     const repeatSuffix =
       detectedRepeatCount && detectedRepeatCount > 1 && getPartRepeatCount(nextPart) === detectedRepeatCount
         ? ` (make ${detectedRepeatCount})`
         : '';
-    showToast(`Saved ${rounds.length} rounds to "${activePart.name}"${repeatSuffix}`);
+    const suppliesSuffix = hasParsedSupplies(supplies) ? ' + supplies' : '';
+    showToast(`Saved ${rounds.length} rounds to "${activePart.name}"${repeatSuffix}${suppliesSuffix}`);
   };
 
-  const handleImportSectionsAsParts = (sections: ParsedSection[]) => {
+  const handleImportSectionsAsParts = (
+    sections: ParsedSection[],
+    supplies?: ParsedSupplies
+  ) => {
     const existingByName = new Map(
       project.parts.map((p) => [p.name.trim().toLowerCase(), p])
     );
@@ -317,13 +363,18 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       }
     });
 
-    onUpdateProject({
+    const withParts: CrochetProject = {
       ...project,
       parts: nextParts,
       activePartId: firstImportedId,
-    });
+    };
+    onUpdateProject(applyImportedSupplies(withParts, supplies));
     setTab('rounds');
-    showToast(`Imported ${sections.length} parts`);
+    showToast(
+      hasParsedSupplies(supplies)
+        ? `Imported ${sections.length} parts & supplies`
+        : `Imported ${sections.length} parts`
+    );
   };
 
   return (
@@ -646,6 +697,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         onClose={() => setImportModalOpen(false)}
         onImportIntoCurrentPart={handleImportRoundsIntoActivePart}
         onImportSectionsAsParts={handleImportSectionsAsParts}
+        onImportSuppliesOnly={handleImportSuppliesOnly}
       />
 
       <SuppliesSheetModal

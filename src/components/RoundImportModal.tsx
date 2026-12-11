@@ -1,10 +1,21 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Layers, ListChecks, Repeat2, Sparkles } from 'lucide-react';
+import { Globe, Layers, ListChecks, Palette, Repeat2, Sparkles, Wrench } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { parseCrochetPatternText } from '../lib/patternParser';
-import type { ParsedSection } from '../lib/patternParser';
+import type { ParsedSection, ParsedSupplies } from '../lib/patternParser';
+import {
+  formatSuppliesDetectedSummary,
+  hasParsedSupplies,
+} from '../lib/suppliesParser';
+import { extractTextFromPatternHtml } from '../lib/htmlPatternExtract';
 import type { PdfExtractMode } from '../lib/pdfLayout';
 import type { RoundStep } from '../types';
+
+interface HtmlPasteNotice {
+  plainFallback: string;
+  strippedBlocks: number;
+  headingCount: number;
+}
 
 interface RoundImportModalProps {
   open: boolean;
@@ -16,9 +27,14 @@ interface RoundImportModalProps {
   onImportIntoCurrentPart: (
     rounds: RoundStep[],
     mode: 'replace' | 'append',
-    detectedRepeatCount?: number
+    detectedRepeatCount?: number,
+    supplies?: ParsedSupplies
   ) => void;
-  onImportSectionsAsParts: (sections: ParsedSection[]) => void;
+  onImportSectionsAsParts: (
+    sections: ParsedSection[],
+    supplies?: ParsedSupplies
+  ) => void;
+  onImportSuppliesOnly?: (supplies: ParsedSupplies) => void;
 }
 
 export const RoundImportModal: React.FC<RoundImportModalProps> = ({
@@ -30,17 +46,22 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
   onClose,
   onImportIntoCurrentPart,
   onImportSectionsAsParts,
+  onImportSuppliesOnly,
 }) => {
   const [rawText, setRawText] = useState(initialText);
   const [expandRanges, setExpandRanges] = useState(true);
+  const [importSupplies, setImportSupplies] = useState(true);
   const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
   const [pdfMode, setPdfMode] = useState<PdfExtractMode>('auto');
   const [reextracting, setReextracting] = useState(false);
+  const [htmlPasteNotice, setHtmlPasteNotice] = useState<HtmlPasteNotice | null>(null);
 
   useEffect(() => {
     if (open) {
       setRawText(initialText);
       setPdfMode('auto');
+      setImportSupplies(true);
+      setHtmlPasteNotice(null);
     }
   }, [open, initialText]);
 
@@ -51,9 +72,37 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
     try {
       const next = await onReextractPdf(mode);
       setRawText(next);
+      setHtmlPasteNotice(null);
     } finally {
       setReextracting(false);
     }
+  };
+
+  const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const html = e.clipboardData?.getData('text/html');
+    const plain = e.clipboardData?.getData('text/plain') || '';
+    if (!html || !/<[a-z][\s\S]*>/i.test(html)) {
+      return;
+    }
+
+    const extracted = extractTextFromPatternHtml(html);
+    if (!extracted.text) return;
+
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart ?? rawText.length;
+    const end = el.selectionEnd ?? rawText.length;
+    const nextText = rawText.slice(0, start) + extracted.text + rawText.slice(end);
+    const plainFallback = plain
+      ? rawText.slice(0, start) + plain + rawText.slice(end)
+      : nextText;
+
+    setRawText(nextText);
+    setHtmlPasteNotice({
+      plainFallback,
+      strippedBlocks: extracted.strippedBlocks,
+      headingCount: extracted.headingCount,
+    });
   };
 
   const parsed = useMemo(
@@ -75,6 +124,10 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
     [parsed.rounds]
   );
 
+  const detectedSupplies = hasParsedSupplies(parsed.supplies) ? parsed.supplies : undefined;
+  const suppliesToImport = importSupplies ? detectedSupplies : undefined;
+  const suppliesSummary = detectedSupplies ? formatSuppliesDetectedSummary(detectedSupplies) : '';
+
   return (
     <ModalDialog
       open={open}
@@ -82,7 +135,7 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
       subtitle={
         sourceLabel
           ? `Extracted from ${sourceLabel} — edit or trim before importing`
-          : 'Paste crochet rounds (e.g. R1: 6 sc in MR (6)) to build your checklist'
+          : 'Paste directly from a web page, PDF, or book — HTML ads & forms are cleaned automatically'
       }
       onClose={onClose}
     >
@@ -125,10 +178,41 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
             className="text-input code-textarea"
             rows={7}
             value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder={`R1: 6 sc in magic ring (6)\nR2: inc x 6 (12)\nR3: (1 sc, inc) x 6 (18)\nR4-6: sc around (18)`}
+            onPaste={handleTextareaPaste}
+            onChange={(e) => {
+              const next = e.target.value;
+              setRawText(next);
+              if (!next.trim()) setHtmlPasteNotice(null);
+            }}
+            placeholder={`Paste a crochet blog pattern or rounds:\nYou will need:\n4mm crochet hook, worsted weight yarn\n\nHead\nR1: 6 sc in magic ring (6)\nR2: inc x 6 (12)`}
           />
         </label>
+
+        {htmlPasteNotice && (
+          <div className="html-paste-banner" role="status">
+            <span className="html-paste-banner-text">
+              <Globe size={14} className="accent-icon" aria-hidden="true" />
+              <span>
+                Cleaned web page HTML
+                {htmlPasteNotice.strippedBlocks > 0
+                  ? ` · stripped ${htmlPasteNotice.strippedBlocks} form/ad ${
+                      htmlPasteNotice.strippedBlocks === 1 ? 'block' : 'blocks'
+                    }`
+                  : ''}
+              </span>
+            </span>
+            <button
+              type="button"
+              className="btn-link-inline"
+              onClick={() => {
+                setRawText(htmlPasteNotice.plainFallback);
+                setHtmlPasteNotice(null);
+              }}
+            >
+              Use raw text
+            </button>
+          </div>
+        )}
 
         <div className="toggle-row">
           <label className="checkbox-label">
@@ -171,8 +255,14 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
 
           {parsed.rounds.length === 0 ? (
             <p className="muted-note">
-              No numbered rounds recognized yet. Start lines with <code>R1:</code>,{' '}
-              <code>Rnd 1:</code>, <code>Row 1:</code>, or <code>1.</code>
+              {detectedSupplies
+                ? 'No numbered rounds found yet — detected supplies can still be imported below.'
+                : (
+                  <>
+                    No numbered rounds recognized yet. Start lines with <code>R1:</code>,{' '}
+                    <code>Rnd 1:</code>, <code>Row 1:</code>, or <code>1.</code>
+                  </>
+                )}
             </p>
           ) : (
             <ul className="parse-preview-list">
@@ -202,54 +292,118 @@ export const RoundImportModal: React.FC<RoundImportModalProps> = ({
               )}
             </ul>
           )}
+
+          {detectedSupplies && (
+            <div className="parse-supplies-preview">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={importSupplies}
+                  onChange={(e) => setImportSupplies(e.target.checked)}
+                />
+                <span>
+                  Import detected supplies (<strong>{suppliesSummary}</strong>)
+                </span>
+              </label>
+
+              {importSupplies && (
+                <div className="parse-supplies-chips">
+                  {detectedSupplies.hooks.map((h) => (
+                    <span key={`hook-${h.size}`} className="parse-supply-chip">
+                      <Wrench size={11} aria-hidden="true" />
+                      <span>{h.size}</span>
+                    </span>
+                  ))}
+                  {detectedSupplies.yarns.map((y, idx) => (
+                    <span key={`yarn-${idx}`} className="parse-supply-chip">
+                      <Palette size={11} aria-hidden="true" />
+                      <span>
+                        {[y.color, y.name || y.weight || y.material].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  ))}
+                  {detectedSupplies.notions.length > 0 && (
+                    <span className="parse-supply-chip is-muted">
+                      +{detectedSupplies.notions.length} in notes (
+                      {detectedSupplies.notions.slice(0, 2).join(', ')}
+                      {detectedSupplies.notions.length > 2 ? '…' : ''})
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Replace vs Append choice */}
-        <div className="segmented-inline">
-          <button
-            type="button"
-            className={importMode === 'replace' ? 'is-active' : ''}
-            onClick={() => setImportMode('replace')}
-          >
-            Replace &ldquo;{activePartName}&rdquo; rounds
-          </button>
-          <button
-            type="button"
-            className={importMode === 'append' ? 'is-active' : ''}
-            onClick={() => setImportMode('append')}
-          >
-            Append to &ldquo;{activePartName}&rdquo;
-          </button>
-        </div>
-
-        <div className="dialog-actions">
-          {hasMultipleSections && (
+        {parsed.rounds.length > 0 && (
+          <div className="segmented-inline">
             <button
               type="button"
-              className="btn btn-secondary"
-              disabled={parsed.rounds.length === 0}
+              className={importMode === 'replace' ? 'is-active' : ''}
+              onClick={() => setImportMode('replace')}
+            >
+              Replace &ldquo;{activePartName}&rdquo; rounds
+            </button>
+            <button
+              type="button"
+              className={importMode === 'append' ? 'is-active' : ''}
+              onClick={() => setImportMode('append')}
+            >
+              Append to &ldquo;{activePartName}&rdquo;
+            </button>
+          </div>
+        )}
+
+        <div className="dialog-actions">
+          {parsed.rounds.length === 0 && suppliesToImport && onImportSuppliesOnly ? (
+            <button
+              type="button"
+              className="btn btn-primary"
               onClick={() => {
-                onImportSectionsAsParts(parsed.sections);
+                onImportSuppliesOnly(suppliesToImport);
                 onClose();
               }}
             >
-              <Layers size={16} />
-              Import {parsed.sections.length} Parts
+              <Palette size={16} />
+              Save Supplies
             </button>
-          )}
+          ) : (
+            <>
+              {hasMultipleSections && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={parsed.rounds.length === 0}
+                  onClick={() => {
+                    onImportSectionsAsParts(parsed.sections, suppliesToImport);
+                    onClose();
+                  }}
+                >
+                  <Layers size={16} />
+                  Import {parsed.sections.length} Parts
+                </button>
+              )}
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={parsed.rounds.length === 0}
-            onClick={() => {
-              onImportIntoCurrentPart(parsed.rounds, importMode, singleSectionRepeat);
-              onClose();
-            }}
-          >
-            <ListChecks size={16} />
-            Save {parsed.rounds.length} Rounds
-          </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={parsed.rounds.length === 0}
+                onClick={() => {
+                  onImportIntoCurrentPart(
+                    parsed.rounds,
+                    importMode,
+                    singleSectionRepeat,
+                    suppliesToImport
+                  );
+                  onClose();
+                }}
+              >
+                <ListChecks size={16} />
+                Save {parsed.rounds.length} Rounds
+              </button>
+            </>
+          )}
         </div>
       </div>
     </ModalDialog>

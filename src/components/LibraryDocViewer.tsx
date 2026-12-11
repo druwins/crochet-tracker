@@ -16,6 +16,7 @@ import type { CrochetProject, LibraryDocument, PatternRange } from '../types';
 import { getPatternFile } from '../lib/db';
 import { extractPdfPagesText, loadPdfDocument } from '../lib/pdfEngine';
 import { parseEpubBlob, renderEpubChapter, type ParsedEpub } from '../lib/epubEngine';
+import { PageNumberInput } from './PageNumberInput';
 
 export interface StartProjectFromLibraryPayload {
   doc: LibraryDocument;
@@ -239,6 +240,7 @@ export const LibraryDocViewer: React.FC<LibraryDocViewerProps> = ({
 
   const goPdfPage = (next: number) => {
     const clamped = Math.max(1, Math.min(next, pdfPageCount));
+    if (clamped === pdfPage) return;
     setPdfPage(clamped);
     setPdfEndPage(Math.min(pdfPageCount, Math.max(clamped, clamped + 1)));
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -379,17 +381,13 @@ export const LibraryDocViewer: React.FC<LibraryDocViewerProps> = ({
                 <ChevronLeft size={18} />
               </button>
               <span className="page-indicator">
-                <input
-                  type="number"
+                <PageNumberInput
+                  value={pdfPage}
                   min={1}
                   max={pdfPageCount}
-                  value={pdfPage}
-                  aria-label="Page number"
-                  className="page-jump-input"
-                  onChange={(e) => {
-                    const v = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(v)) goPdfPage(v);
-                  }}
+                  ariaLabel="Page number"
+                  enterKeyHint="go"
+                  onChange={goPdfPage}
                 />
                 <span>/ {pdfPageCount}</span>
               </span>
@@ -572,19 +570,17 @@ export const LibraryDocViewer: React.FC<LibraryDocViewerProps> = ({
                 <span>Pattern pages:</span>
                 <strong>{pdfPage}</strong>
                 <span>to</span>
-                <input
-                  type="number"
+                <PageNumberInput
+                  value={pdfEndPage}
                   min={pdfPage}
                   max={pdfPageCount}
-                  value={pdfEndPage}
-                  aria-label="Pattern end page"
-                  className="page-jump-input"
-                  onChange={(e) => {
-                    const v = parseInt(e.target.value, 10);
-                    setPdfEndPage(
-                      Number.isNaN(v) ? pdfPage : Math.max(pdfPage, Math.min(v, pdfPageCount))
-                    );
-                  }}
+                  ariaLabel="Pattern end page"
+                  enterKeyHint="done"
+                  commitWhileTyping
+                  showSteppers
+                  decreaseAriaLabel="Decrease end page"
+                  increaseAriaLabel="Increase end page"
+                  onChange={setPdfEndPage}
                 />
               </div>
             ) : doc.kind === 'epub' ? (

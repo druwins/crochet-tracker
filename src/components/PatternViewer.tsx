@@ -22,6 +22,7 @@ import { getPatternFile } from '../lib/db';
 import { extractPdfPageText, extractPdfPagesText, loadPdfDocument } from '../lib/pdfEngine';
 import type { PdfExtractMode } from '../lib/pdfLayout';
 import { parseEpubBlob, renderEpubChapter, type ParsedEpub } from '../lib/epubEngine';
+import { PageNumberInput } from './PageNumberInput';
 
 interface PatternViewerProps {
   project: CrochetProject;
@@ -388,6 +389,7 @@ export const PatternViewer: React.FC<PatternViewerProps> = ({
   // Handlers for navigation
   const goToPdfPage = (nextPage: number) => {
     const clamped = Math.max(1, Math.min(nextPage, pdfPageCount));
+    if (clamped === pdfPage) return;
     setPdfPage(clamped);
     setRangeStart(clamped);
     setRangeEnd(Math.min(pdfPageCount, clamped + 1));
@@ -575,8 +577,8 @@ export const PatternViewer: React.FC<PatternViewerProps> = ({
     setExtracting(true);
     setShowRangeExtract(false);
     try {
-      const from = rangeStart;
-      const to = rangeEnd;
+      const from = Math.max(1, Math.min(rangeStart, pdfPageCount));
+      const to = Math.max(from, Math.min(rangeEnd, pdfPageCount));
       const text = await extractPdfPagesText(pdfDoc, from, to, 'auto');
       const label =
         from === to ? `PDF Page ${from}` : `PDF Pages ${from}–${to}`;
@@ -647,17 +649,13 @@ export const PatternViewer: React.FC<PatternViewerProps> = ({
                 <ChevronLeft size={18} />
               </button>
               <span className="page-indicator">
-                <input
-                  type="number"
+                <PageNumberInput
+                  value={pdfPage}
                   min={1}
                   max={pdfPageCount}
-                  value={pdfPage}
-                  aria-label="Page number"
-                  className="page-jump-input"
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(val)) goToPdfPage(val);
-                  }}
+                  ariaLabel="Page number"
+                  enterKeyHint="go"
+                  onChange={goToPdfPage}
                 />
                 <span>/ {pdfPageCount}</span>
               </span>
@@ -873,22 +871,33 @@ export const PatternViewer: React.FC<PatternViewerProps> = ({
       {showRangeExtract && pattern.kind === 'pdf' && (
         <div className="extract-range-bar">
           <span>Parse rounds from pages:</span>
-          <input
-            type="number"
+          <PageNumberInput
+            value={rangeStart}
             min={1}
             max={pdfPageCount}
-            value={rangeStart}
-            onChange={(e) => setRangeStart(Math.max(1, parseInt(e.target.value, 10) || 1))}
+            ariaLabel="Start page"
+            enterKeyHint="next"
+            commitWhileTyping
+            showSteppers
+            decreaseAriaLabel="Decrease start page"
+            increaseAriaLabel="Increase start page"
+            onChange={(nextStart) => {
+              setRangeStart(nextStart);
+              setRangeEnd((prevEnd) => Math.max(nextStart, Math.min(prevEnd, pdfPageCount)));
+            }}
           />
           <span>to</span>
-          <input
-            type="number"
+          <PageNumberInput
+            value={rangeEnd}
             min={rangeStart}
             max={pdfPageCount}
-            value={rangeEnd}
-            onChange={(e) =>
-              setRangeEnd(Math.min(pdfPageCount, Math.max(rangeStart, parseInt(e.target.value, 10) || rangeStart)))
-            }
+            ariaLabel="End page"
+            enterKeyHint="done"
+            commitWhileTyping
+            showSteppers
+            decreaseAriaLabel="Decrease end page"
+            increaseAriaLabel="Increase end page"
+            onChange={setRangeEnd}
           />
           <button type="button" className="btn btn-primary btn-sm" onClick={handleExtractPdfRange}>
             Extract

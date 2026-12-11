@@ -234,7 +234,7 @@ button {
   border: 1px solid var(--border-strong);
   background: var(--bg);
   color: var(--text);
-  font-size: 0.95rem;
+  font-size: max(1rem, 0.95em);
 }
 
 .text-input:focus {
@@ -1360,14 +1360,88 @@ button {
 }
 
 .page-jump-input {
-  width: 44px;
+  width: 52px;
+  min-height: 32px;
   text-align: center;
-  padding: 3px 4px;
-  border-radius: 7px;
+  padding: 4px 6px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg);
+  color: var(--text);
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-jump-input:focus-visible {
+  outline: 2px solid var(--project-accent, var(--accent));
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.page-stepper {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.page-stepper .page-jump-input {
+  width: 48px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 2px;
+}
+
+.page-stepper .page-jump-input:focus-visible {
+  outline-offset: -2px;
+}
+
+.page-stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 6px;
+  border: none;
+  background: var(--surface-muted);
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  flex-shrink: 0;
+}
+
+.page-stepper-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.page-stepper-btn:active:not(:disabled) {
+  background: var(--border);
+}
+
+.page-stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.page-stepper-btn:focus-visible {
+  outline: 2px solid var(--project-accent, var(--accent));
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .page-jump-input {
+    min-height: 40px;
+  }
+
+  .page-stepper-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }
 
 .zoom-controls {
@@ -1435,15 +1509,6 @@ button {
   border-bottom: 1px solid var(--border);
   font-size: 0.84rem;
   flex-wrap: wrap;
-}
-
-.extract-range-bar input {
-  width: 54px;
-  padding: 4px 6px;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
-  text-align: center;
 }
 
 .pattern-viewport-box {
@@ -2230,6 +2295,15 @@ button {
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auto-parse-supplies-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
 }
 
 .inline-icon {
@@ -3967,6 +4041,79 @@ button {
   gap: 2px;
   color: var(--accent);
   font-weight: 800;
+}
+
+.html-paste-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.html-paste-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.btn-link-inline {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.parse-supplies-preview {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.parse-supplies-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.parse-supply-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text);
+  max-width: 100%;
+}
+
+.parse-supply-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parse-supply-chip.is-muted {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 /* ==================== Round Transition & Starburst Animations ==================== */

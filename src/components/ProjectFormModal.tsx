@@ -23,7 +23,15 @@ import {
   parsePartNameAndRepeat,
   type ParsedSection,
 } from '../lib/patternParser';
+import {
+  formatSuppliesDetectedSummary,
+  hasParsedSupplies,
+  mergeExtractedHooks,
+  mergeExtractedYarns,
+  mergeNotionsIntoNotes,
+} from '../lib/suppliesParser';
 import type { StartProjectFromLibraryPayload } from './LibraryDocViewer';
+import { sanitizePageDraft } from '../lib/pageInput';
 
 export interface ProjectPartSpec {
   name: string;
@@ -90,11 +98,17 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const autoParsed = useMemo(() => {
+  const autoParsedResult = useMemo(() => {
     if (!seedFromLibrary?.extractedText) return null;
-    const res = parseCrochetPatternText(seedFromLibrary.extractedText, { expandRanges: true });
-    return res.rounds.length > 0 ? res : null;
+    return parseCrochetPatternText(seedFromLibrary.extractedText, { expandRanges: true });
   }, [seedFromLibrary]);
+
+  const autoParsed =
+    autoParsedResult && autoParsedResult.rounds.length > 0 ? autoParsedResult : null;
+  const autoParsedSupplies =
+    autoParsedResult && hasParsedSupplies(autoParsedResult.supplies)
+      ? autoParsedResult.supplies
+      : null;
 
   useEffect(() => {
     if (!open) return;
@@ -132,9 +146,15 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     // Creating a new project — check if seeded from a Library book chapter/page
     if (seedFromLibrary) {
       setName(seedFromLibrary.suggestedName);
-      setHooks([]);
-      setYarns([]);
-      setNotes('');
+      setHooks(
+        autoParsedSupplies ? mergeExtractedHooks([], autoParsedSupplies.hooks) : []
+      );
+      setYarns(
+        autoParsedSupplies ? mergeExtractedYarns([], autoParsedSupplies.yarns) : []
+      );
+      setNotes(
+        autoParsedSupplies ? mergeNotionsIntoNotes('', autoParsedSupplies.notions) : ''
+      );
       setAccentColor(ACCENT_PALETTE[0].hex);
       setPartsPreset('single');
       setSourceMode('library');
@@ -164,7 +184,7 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     setSourceMode(libraryDocs.length > 0 ? 'library' : 'upload');
     setSelectedLibraryId('');
     setAutoImportRounds(false);
-  }, [open, editingProject, seedFromLibrary, libraryDocs.length]);
+  }, [open, editingProject, seedFromLibrary, libraryDocs.length, autoParsedSupplies]);
 
   const selectedLibraryDoc = libraryDocs.find((d) => d.id === selectedLibraryId) ?? null;
 
@@ -210,13 +230,20 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
       (!selectedLibraryDoc && !selectedFile && editingProject?.pattern.kind === 'pdf');
 
     if (isPdfSource && pdfStartPageInput.trim()) {
-      const start = Math.max(1, parseInt(pdfStartPageInput, 10) || 1);
+      const maxPages = selectedLibraryDoc?.pageCount || editingProject?.pattern.pageCount;
+      const rawStart = Math.max(1, parseInt(pdfStartPageInput, 10) || 1);
+      const start = maxPages ? Math.min(rawStart, maxPages) : rawStart;
       const endRaw = parseInt(pdfEndPageInput, 10);
-      const end = !Number.isNaN(endRaw) && endRaw >= start ? endRaw : undefined;
+      const clampedEnd =
+        !Number.isNaN(endRaw) && endRaw >= start
+          ? maxPages
+            ? Math.min(endRaw, maxPages)
+            : endRaw
+          : undefined;
       finalRange = {
         pdfStartPage: start,
-        pdfEndPage: end,
-        label: end && end > start ? `Pages ${start}–${end}` : `Page ${start}`,
+        pdfEndPage: clampedEnd,
+        label: clampedEnd && clampedEnd > start ? `Pages ${start}–${clampedEnd}` : `Page ${start}`,
       };
     }
 
@@ -338,25 +365,47 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
                   <label className="field-label">
                     <span>Pattern Start Page</span>
                     <input
-                      type="number"
-                      min={1}
-                      max={selectedLibraryDoc.pageCount || undefined}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="next"
                       className="text-input"
                       placeholder="e.g. 42"
                       value={pdfStartPageInput}
-                      onChange={(e) => setPdfStartPageInput(e.target.value)}
+                      onFocus={(e) => {
+                        const el = e.currentTarget;
+                        requestAnimationFrame(() => {
+                          if (document.activeElement === el) el.select();
+                        });
+                      }}
+                      onChange={(e) => setPdfStartPageInput(sanitizePageDraft(e.target.value))}
                     />
                   </label>
                   <label className="field-label">
                     <span>End Page (optional)</span>
                     <input
-                      type="number"
-                      min={parseInt(pdfStartPageInput, 10) || 1}
-                      max={selectedLibraryDoc.pageCount || undefined}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="done"
                       className="text-input"
                       placeholder="e.g. 45"
                       value={pdfEndPageInput}
-                      onChange={(e) => setPdfEndPageInput(e.target.value)}
+                      onFocus={(e) => {
+                        const el = e.currentTarget;
+                        requestAnimationFrame(() => {
+                          if (document.activeElement === el) el.select();
+                        });
+                      }}
+                      onChange={(e) => setPdfEndPageInput(sanitizePageDraft(e.target.value))}
                     />
                   </label>
                 </div>
@@ -437,29 +486,37 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
           )}
         </div>
 
-        {/* Auto-import detected rounds when starting from a Library chapter/page */}
-        {!editingProject && autoParsed && (
+        {/* Auto-import detected rounds & supplies when starting from a Library chapter/page */}
+        {!editingProject && (autoParsed || autoParsedSupplies) && (
           <div className="auto-parse-banner">
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={autoImportRounds}
-                onChange={(e) => setAutoImportRounds(e.target.checked)}
-              />
-              <span>
-                <Sparkles size={14} className="accent-icon inline-icon" /> Auto-import{' '}
-                <strong>{autoParsed.rounds.length} rounds</strong>
-                {autoParsed.sections.length > 1
-                  ? ` across ${autoParsed.sections.length} parts (${autoParsed.sections
-                      .slice(0, 3)
-                      .map((s) => (s.repeatCount && s.repeatCount > 1 ? `${s.name} ×${s.repeatCount}` : s.name))
-                      .join(', ')}${autoParsed.sections.length > 3 ? '…' : ''})`
-                  : autoParsed.sections[0]?.repeatCount && autoParsed.sections[0].repeatCount > 1
-                    ? ` (make ${autoParsed.sections[0].repeatCount})`
-                    : ''}{' '}
-                from this spot
-              </span>
-            </label>
+            {autoParsed && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={autoImportRounds}
+                  onChange={(e) => setAutoImportRounds(e.target.checked)}
+                />
+                <span>
+                  <Sparkles size={14} className="accent-icon inline-icon" /> Auto-import{' '}
+                  <strong>{autoParsed.rounds.length} rounds</strong>
+                  {autoParsed.sections.length > 1
+                    ? ` across ${autoParsed.sections.length} parts (${autoParsed.sections
+                        .slice(0, 3)
+                        .map((s) => (s.repeatCount && s.repeatCount > 1 ? `${s.name} ×${s.repeatCount}` : s.name))
+                        .join(', ')}${autoParsed.sections.length > 3 ? '…' : ''})`
+                    : autoParsed.sections[0]?.repeatCount && autoParsed.sections[0].repeatCount > 1
+                      ? ` (make ${autoParsed.sections[0].repeatCount})`
+                      : ''}{' '}
+                  from this spot
+                </span>
+              </label>
+            )}
+            {autoParsedSupplies && (
+              <p className="auto-parse-supplies-note">
+                <Sparkles size={13} className="accent-icon inline-icon" /> Pre-filled supplies from
+                pattern: <strong>{formatSuppliesDetectedSummary(autoParsedSupplies)}</strong>
+              </p>
+            )}
           </div>
         )}
 
