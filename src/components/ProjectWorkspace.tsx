@@ -16,6 +16,8 @@ import {
 import {
   completeCurrentPartPiece,
   createId,
+  findNextIncompletePart,
+  finishAndRestartPartPiece,
   formatSuppliesSummary,
   getPartCompletedRepeats,
   getPartRepeatCount,
@@ -141,6 +143,8 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     });
   };
 
+  const nextIncompletePart = findNextIncompletePart(project.parts, activePart.id);
+
   const handleCompleteCurrentPiece = () => {
     const result = completeCurrentPartPiece(activePart);
     updateActivePart(result.updated);
@@ -156,6 +160,46 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     } else {
       showToast(`${activePart.name} marked done`);
     }
+  };
+
+  const handleFinishAndNext = () => {
+    const alreadyDone = isPartCompleted(activePart);
+    const updatedActive = alreadyDone ? activePart : completeCurrentPartPiece(activePart).updated;
+    const nextParts = project.parts.map((p) => (p.id === activePart.id ? updatedActive : p));
+
+    if (nextIncompletePart) {
+      onUpdateProject({
+        ...project,
+        parts: nextParts,
+        activePartId: nextIncompletePart.id,
+      });
+      showToast(
+        alreadyDone
+          ? `Switched to ${nextIncompletePart.name}`
+          : `${activePart.name} finished — next up: ${nextIncompletePart.name}`
+      );
+      return;
+    }
+
+    onUpdateProject({
+      ...project,
+      parts: nextParts,
+    });
+    const allDone = nextParts.every((p) => isPartCompleted(p));
+    showToast(
+      allDone
+        ? `${activePart.name} finished — all parts complete!`
+        : `${activePart.name} finished!`
+    );
+  };
+
+  const handleFinishAndRestart = () => {
+    const result = finishAndRestartPartPiece(activePart);
+    updateActivePart(result.updated);
+    const firstLabel = result.updated.rounds[0]?.label ?? `Round ${result.updated.currentRound}`;
+    showToast(
+      `${activePart.name}: #${result.completedCount} done — starting #${result.completedCount + 1} (${firstLabel})`
+    );
   };
 
   const handleUpdatePatternPosition = (position: PatternBookmark, pageCount?: number) => {
@@ -532,11 +576,14 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         part={activePart}
         accentColor={project.accentColor}
         showInstructionTicker={tab === 'pattern'}
+        nextPartName={nextIncompletePart?.name}
         onChangeRound={handleSelectRound}
         onChangeStitchCounter={(count) =>
           updateActivePart({ ...activePart, stitchCounter: count })
         }
         onCompletePiece={handleCompleteCurrentPiece}
+        onFinishAndNext={handleFinishAndNext}
+        onFinishAndRestart={handleFinishAndRestart}
       />
 
       {/* Toast Notification (rendered inside FocusModeView when Focus Mode is open) */}
@@ -561,6 +608,9 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
           }
           onTogglePartDone={() => updateActivePart(togglePartCompleted(activePart))}
           onCompletePiece={handleCompleteCurrentPiece}
+          onFinishAndNext={handleFinishAndNext}
+          onFinishAndRestart={handleFinishAndRestart}
+          nextPartName={nextIncompletePart?.name}
           onSetCompletedRepeats={(nextCompleted) =>
             updateActivePart(setPartCompletedRepeats(activePart, nextCompleted))
           }

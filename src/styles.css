@@ -3842,3 +3842,176 @@ button {
     transform: rotate(var(--ray-angle)) translateY(-38px) scaleY(0.2);
   }
 }
+
+/* ==================== Split Finish & Restart Controls ==================== */
+
+.focus-finish-split {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.focus-finish-split .focus-next-btn {
+  flex: 1.35;
+  min-width: 0;
+  padding: 14px 14px;
+}
+
+.focus-finish-split .focus-next-btn-top {
+  font-size: 1.12rem;
+}
+
+.focus-finish-alt-btn {
+  position: relative;
+  overflow: visible;
+  flex: 1;
+  min-width: 0;
+  min-height: 82px;
+  padding: 12px 12px;
+  border-radius: var(--radius-lg);
+  border: 1.5px solid var(--done);
+  background: var(--done-soft);
+  color: var(--done);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.focus-finish-alt-btn:active {
+  transform: scale(0.98);
+}
+
+.focus-finish-alt-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 0.96rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.focus-finish-alt-sub {
+  font-size: 0.78rem;
+  font-weight: 650;
+  opacity: 0.88;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.focus-finish-alt-btn .round-burst-ring {
+  border-color: var(--done);
+}
+
+.focus-finish-alt-btn .starburst-ray {
+  background: linear-gradient(180deg, #ecfdf5 0%, var(--done) 100%);
+}
+
+.focus-overlay.is-dim .focus-next-btn.is-piece-finish {
+  background: #132219;
+  border: 2px solid rgba(115, 168, 127, 0.55);
+  color: #d2ebd8;
+}
+
+.focus-overlay.is-dim .focus-finish-alt-btn {
+  background: var(--focus-surface);
+  border-color: rgba(115, 168, 127, 0.4);
+  color: #a9d1b2;
+}
+
+@media (orientation: landscape) and (min-width: 560px) {
+  .focus-finish-split {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .focus-finish-split .focus-next-btn {
+    flex: 1.3;
+    min-height: 76px;
+  }
+
+  .focus-finish-alt-btn {
+    flex: 0.85;
+    min-height: 58px;
+    padding: 8px 12px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 440px) {
+  .focus-finish-split .focus-next-btn {
+    min-height: 62px;
+    padding: 8px 10px;
+  }
+
+  .focus-finish-alt-btn {
+    min-height: 48px;
+    padding: 6px 10px;
+  }
+}
+
+.dock-controls.has-finish-split {
+  grid-template-columns: 48px minmax(78px, 0.85fr) minmax(174px, 1.75fr);
+  gap: 8px;
+}
+
+.dock-finish-split {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dock-finish-split .dock-btn-plus {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 0.9rem;
+  gap: 5px;
+}
+
+.dock-finish-alt-btn {
+  position: relative;
+  overflow: visible;
+  flex-shrink: 0;
+  min-width: 60px;
+  min-height: 54px;
+  padding: 4px 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--done);
+  background: var(--done-soft);
+  color: var(--done);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.dock-finish-alt-btn:active {
+  transform: scale(0.97);
+}
+
+.dock-finish-alt-btn .round-burst-ring {
+  border-color: var(--done);
+}
+
+.dock-finish-alt-btn .starburst-ray {
+  background: linear-gradient(180deg, #ecfdf5 0%, var(--done) 100%);
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .dock-finish-alt-btn {
+    min-height: 44px;
+  }
+}

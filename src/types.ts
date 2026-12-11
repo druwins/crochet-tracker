@@ -393,6 +393,68 @@ export function completeCurrentPartPiece(part: ProjectPart): {
   };
 }
 
+export function finishAndRestartPartPiece(part: ProjectPart): {
+  updated: ProjectPart;
+  completedCount: number;
+  totalCount: number;
+} {
+  const firstRound = part.rounds[0]?.number ?? 1;
+  const currentTotal = getPartRepeatCount(part);
+  const currentDone = getPartCompletedRepeats(part);
+  const alreadyAllDone = isPartCompleted(part);
+
+  // If the part was already marked done, keep existing completed count and add one more piece to work.
+  // Otherwise, credit the piece the user just finished and ensure there is a next piece ready at R1.
+  const nextCompleted = alreadyAllDone
+    ? currentDone
+    : Math.min(MAX_PART_REPEATS, currentDone + 1);
+  const nextTotal = Math.min(MAX_PART_REPEATS, Math.max(currentTotal, nextCompleted + 1));
+
+  if (nextTotal <= 1) {
+    return {
+      updated: {
+        ...part,
+        completed: false,
+        currentRound: firstRound,
+        stitchCounter: 0,
+      },
+      completedCount: nextCompleted,
+      totalCount: 1,
+    };
+  }
+
+  const clampedCompleted = Math.min(nextCompleted, nextTotal - 1);
+  return {
+    updated: {
+      ...part,
+      repeatCount: nextTotal,
+      completedRepeats: clampedCompleted,
+      completed: false,
+      currentRound: firstRound,
+      stitchCounter: 0,
+    },
+    completedCount: clampedCompleted,
+    totalCount: nextTotal,
+  };
+}
+
+export function findNextIncompletePart(
+  parts: ProjectPart[],
+  activePartId: string
+): ProjectPart | null {
+  if (parts.length <= 1) return null;
+  const activeIdx = parts.findIndex((p) => p.id === activePartId);
+  const startIdx = activeIdx >= 0 ? activeIdx : 0;
+
+  for (let offset = 1; offset < parts.length; offset++) {
+    const candidate = parts[(startIdx + offset) % parts.length];
+    if (candidate.id !== activePartId && !isPartCompleted(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export function togglePartCompleted(part: ProjectPart): ProjectPart {
   const total = getPartRepeatCount(part);
   if (total <= 1) {

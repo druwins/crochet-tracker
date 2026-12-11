@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   completeCurrentPartPiece,
+  findNextIncompletePart,
+  finishAndRestartPartPiece,
   formatSuppliesSummary,
   getPartActivePieceNumber,
   getPartCompletedRepeats,
@@ -159,5 +161,60 @@ describe('project part repeat tracking helpers', () => {
       currentRound: 5,
     });
     expect(getPartOverallProgressPct(freeCount)).toBe(50);
+  });
+
+  it('finishAndRestartPartPiece credits finished piece and resets to first round', () => {
+    // Single-piece part -> becomes 1/2 done, reset to R1 for #2
+    const single = makePart({ currentRound: 4, stitchCounter: 9, completed: false });
+    const res1 = finishAndRestartPartPiece(single);
+    expect(res1.completedCount).toBe(1);
+    expect(res1.totalCount).toBe(2);
+    expect(res1.updated.repeatCount).toBe(2);
+    expect(res1.updated.completedRepeats).toBe(1);
+    expect(res1.updated.completed).toBe(false);
+    expect(res1.updated.currentRound).toBe(1);
+    expect(res1.updated.stitchCounter).toBe(0);
+
+    // Multi-piece part on piece #1 of 3 -> 1/3 done, reset to R1 for #2
+    const multiMid = makePart({ repeatCount: 3, completedRepeats: 0, currentRound: 4 });
+    const res2 = finishAndRestartPartPiece(multiMid);
+    expect(res2.completedCount).toBe(1);
+    expect(res2.totalCount).toBe(3);
+    expect(res2.updated.currentRound).toBe(1);
+
+    // Multi-piece part on final piece #2 of 2 -> expands to 2/3 done, reset to R1 for #3
+    const multiLast = makePart({ repeatCount: 2, completedRepeats: 1, currentRound: 4 });
+    const res3 = finishAndRestartPartPiece(multiLast);
+    expect(res3.completedCount).toBe(2);
+    expect(res3.totalCount).toBe(3);
+    expect(res3.updated.completed).toBe(false);
+    expect(res3.updated.currentRound).toBe(1);
+
+    // Already completed single-piece part -> keeps 1 done, adds #2 at R1
+    const alreadyDone = makePart({ currentRound: 4, completed: true });
+    const res4 = finishAndRestartPartPiece(alreadyDone);
+    expect(res4.completedCount).toBe(1);
+    expect(res4.totalCount).toBe(2);
+    expect(res4.updated.completed).toBe(false);
+    expect(res4.updated.currentRound).toBe(1);
+  });
+
+  it('findNextIncompletePart finds next unfinished part wrapping around', () => {
+    const p1 = makePart({ id: 'p1', name: 'Head', completed: false });
+    const p2 = makePart({ id: 'p2', name: 'Body', completed: true });
+    const p3 = makePart({ id: 'p3', name: 'Ears', completed: false });
+
+    expect(findNextIncompletePart([p1, p2, p3], 'p1')?.id).toBe('p3');
+    expect(findNextIncompletePart([p1, p2, p3], 'p3')?.id).toBe('p1');
+    expect(findNextIncompletePart([p2], 'p2')).toBeNull();
+    expect(
+      findNextIncompletePart(
+        [
+          makePart({ id: 'a', completed: true }),
+          makePart({ id: 'b', completed: true }),
+        ],
+        'a'
+      )
+    ).toBeNull();
   });
 });

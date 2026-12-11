@@ -36,6 +36,9 @@ interface FocusModeViewProps {
   onChangeStitchCounter: (nextCount: number) => void;
   onTogglePartDone: () => void;
   onCompletePiece: () => void;
+  onFinishAndNext: () => void;
+  onFinishAndRestart: () => void;
+  nextPartName?: string;
   onSetCompletedRepeats: (nextCompleted: number) => void;
   onOpenStitchGuide?: (stitchId: string) => void;
   onNotify: (message: string) => void;
@@ -73,6 +76,9 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   onChangeStitchCounter,
   onTogglePartDone,
   onCompletePiece,
+  onFinishAndNext,
+  onFinishAndRestart,
+  nextPartName,
   onSetCompletedRepeats,
   onOpenStitchGuide,
   onNotify,
@@ -83,7 +89,10 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   const [dimMode, setDimMode] = useState<boolean>(getSavedDimPreference);
   const [landscapeLocked, setLandscapeLocked] = useState(false);
   const [stepAnim, setStepAnim] = useState<{ key: number; dir: 'next' | 'prev' } | null>(null);
-  const [burstKey, setBurstKey] = useState(0);
+  const [burstState, setBurstState] = useState<{ key: number; target: 'primary' | 'secondary' }>({
+    key: 0,
+    target: 'primary',
+  });
 
   const repeatCount = getPartRepeatCount(activePart);
   const completedRepeats = getPartCompletedRepeats(activePart);
@@ -108,13 +117,20 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   const totalRounds = activePart.rounds.length;
   const lastRoundNumber =
     totalRounds > 0 ? activePart.rounds[totalRounds - 1].number : null;
+  const firstRoundLabel = activePart.rounds[0]?.label ?? 'R1';
   const isLastListedRound = lastRoundNumber !== null && activePart.currentRound === lastRoundNumber;
-  const shouldCompletePieceOnPrimary = repeatCount > 1 && isLastListedRound && !partDone;
+  const hasMoreRepeatsInPart = repeatCount > 1 && completedRepeats < repeatCount - 1;
+  const nextRestartPieceNum = partDone ? completedRepeats + 1 : completedRepeats + 2;
   const progressPct =
     totalRounds > 0
       ? Math.min(100, Math.round((Math.min(activePart.currentRound, totalRounds) / totalRounds) * 100))
       : 0;
   const matchedStitches = currentStep ? findMatchingStitches(currentStep.instruction) : [];
+
+  const triggerAdvanceAnimation = (target: 'primary' | 'secondary' = 'primary') => {
+    setStepAnim((prev) => ({ key: (prev?.key ?? 0) + 1, dir: 'next' }));
+    setBurstState((prev) => ({ key: prev.key + 1, target }));
+  };
 
   const toggleDimMode = () => {
     setDimMode((prev) => {
@@ -128,14 +144,33 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
     });
   };
 
+  const handleFinishNextAction = (target: 'primary' | 'secondary' = 'primary') => {
+    hapticTap(18);
+    triggerAdvanceAnimation(target);
+    onFinishAndNext();
+  };
+
+  const handleFinishRestartAction = (target: 'primary' | 'secondary' = 'secondary') => {
+    hapticTap(18);
+    triggerAdvanceAnimation(target);
+    onFinishAndRestart();
+  };
+
   const handleAdvanceRound = () => {
-    hapticTap(16);
-    setStepAnim((prev) => ({ key: (prev?.key ?? 0) + 1, dir: 'next' }));
-    setBurstKey((k) => k + 1);
-    if (shouldCompletePieceOnPrimary) {
-      onCompletePiece();
+    if (isLastListedRound) {
+      if (hasMoreRepeatsInPart) {
+        handleFinishRestartAction('primary');
+        return;
+      }
+      if (partDone && !nextPartName) {
+        handleFinishRestartAction('secondary');
+        return;
+      }
+      handleFinishNextAction('primary');
       return;
     }
+    hapticTap(16);
+    triggerAdvanceAnimation('primary');
     onChangeRound(activePart.currentRound + 1);
   };
 
@@ -536,11 +571,15 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
                     ? partDone
                       ? `${activePart.name} marked complete`
                       : completedRepeats < repeatCount - 1
-                        ? `Tap below to finish #${activePiece} & start #${activePiece + 1}`
-                        : `Tap below to complete ${activePart.name}`
+                        ? `Finish #${activePiece} & start #${activePiece + 1}, or switch parts`
+                        : nextPartName
+                          ? `Finish ${activePart.name} & move to ${nextPartName}, or restart`
+                          : `Finish ${activePart.name}, or restart to make another`
                     : partDone
                       ? `${activePart.name} marked done`
-                      : `Tap Finish when complete`}
+                      : nextPartName
+                        ? `Finish & move to ${nextPartName}, or restart at ${firstRoundLabel}`
+                        : `Finish ${activePart.name}, or restart at ${firstRoundLabel}`}
                 </span>
               </div>
             ) : null}
@@ -549,65 +588,202 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
 
         {/* Oversized Thumb Action Pane */}
         <aside className="focus-action-pane" aria-label="Round controls">
-          <button
-            type="button"
-            className={`focus-next-btn ${shouldCompletePieceOnPrimary ? 'is-piece-finish' : ''}`}
-            onClick={handleAdvanceRound}
-            aria-label={
-              shouldCompletePieceOnPrimary
-                ? completedRepeats < repeatCount - 1
-                  ? `Finish piece ${activePiece} and start piece ${activePiece + 1}`
-                  : `Finish final piece ${activePiece} and complete ${activePart.name}`
-                : `Done, advance to round ${activePart.currentRound + 1}`
-            }
-          >
-            {burstKey > 0 && (
-              <>
-                <span key={`ring-${burstKey}`} className="round-burst-ring" aria-hidden="true" />
-                <span key={`stars-${burstKey}`} className="round-starburst" aria-hidden="true">
-                  <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
-                  <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
-                  <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
-                  <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
-                  <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
-                  <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
-                  <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
-                  <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
-                </span>
-              </>
-            )}
-            {shouldCompletePieceOnPrimary ? (
-              <>
-                <span className="focus-next-btn-top">
-                  <Check size={24} />
-                  <span>
-                    {completedRepeats < repeatCount - 1
-                      ? `Finish #${activePiece} · Start #${activePiece + 1}`
-                      : `Finish #${activePiece} · Complete`}
+          {isLastListedRound ? (
+            <div className="focus-finish-split">
+              {hasMoreRepeatsInPart ? (
+                <>
+                  <button
+                    type="button"
+                    className="focus-next-btn is-piece-finish"
+                    onClick={() => handleFinishRestartAction('primary')}
+                    aria-label={`Finish piece ${activePiece} and restart at ${firstRoundLabel} for piece ${activePiece + 1}`}
+                  >
+                    {burstState.key > 0 && burstState.target === 'primary' && (
+                      <>
+                        <span key={`ring-${burstState.key}`} className="round-burst-ring" aria-hidden="true" />
+                        <span key={`stars-${burstState.key}`} className="round-starburst" aria-hidden="true">
+                          <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
+                        </span>
+                      </>
+                    )}
+                    <span className="focus-next-btn-top">
+                      <RotateCcw size={21} />
+                      <span>Finish &amp; Restart</span>
+                    </span>
+                    <span className="focus-next-btn-sub">
+                      <span>
+                        #{activePiece} done · Start #{activePiece + 1} ({firstRoundLabel})
+                      </span>
+                    </span>
+                  </button>
+
+                  {nextPartName && (
+                    <button
+                      type="button"
+                      className="focus-finish-alt-btn"
+                      onClick={() => handleFinishNextAction('secondary')}
+                      aria-label={`Finish piece ${activePiece} and move to ${nextPartName}`}
+                    >
+                      {burstState.key > 0 && burstState.target === 'secondary' && (
+                        <>
+                          <span key={`ring-${burstState.key}`} className="round-burst-ring" aria-hidden="true" />
+                          <span key={`stars-${burstState.key}`} className="round-starburst is-compact" aria-hidden="true">
+                            <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
+                            <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
+                            <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
+                            <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
+                            <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
+                            <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
+                            <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
+                            <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
+                          </span>
+                        </>
+                      )}
+                      <span className="focus-finish-alt-top">
+                        <span>Finish &amp; Next</span>
+                        <ChevronRight size={17} />
+                      </span>
+                      <span className="focus-finish-alt-sub">{nextPartName}</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="focus-next-btn is-piece-finish"
+                    onClick={() => {
+                      if (partDone && !nextPartName) {
+                        hapticTap(12);
+                        onTogglePartDone();
+                      } else {
+                        handleFinishNextAction('primary');
+                      }
+                    }}
+                    aria-label={
+                      partDone
+                        ? nextPartName
+                          ? `Move to next part ${nextPartName}`
+                          : `${activePart.name} completed, tap to reopen`
+                        : nextPartName
+                          ? `Finish ${activePart.name} and move to ${nextPartName}`
+                          : `Finish ${activePart.name}`
+                    }
+                  >
+                    {burstState.key > 0 && burstState.target === 'primary' && (
+                      <>
+                        <span key={`ring-${burstState.key}`} className="round-burst-ring" aria-hidden="true" />
+                        <span key={`stars-${burstState.key}`} className="round-starburst" aria-hidden="true">
+                          <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
+                        </span>
+                      </>
+                    )}
+                    <span className="focus-next-btn-top">
+                      <Check size={23} />
+                      <span>
+                        {partDone
+                          ? nextPartName
+                            ? 'Next Part'
+                            : 'Finished'
+                          : nextPartName
+                            ? 'Finish & Next'
+                            : 'Finish'}
+                      </span>
+                    </span>
+                    <span className="focus-next-btn-sub">
+                      <span>
+                        {nextPartName
+                          ? nextPartName
+                          : partDone
+                            ? `${activePart.name} done`
+                            : `Complete ${activePart.name}`}
+                      </span>
+                      {nextPartName && <ChevronRight size={17} />}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="focus-finish-alt-btn"
+                    onClick={() => handleFinishRestartAction('secondary')}
+                    aria-label={
+                      partDone
+                        ? `Restart ${activePart.name} at ${firstRoundLabel} as piece ${nextRestartPieceNum}`
+                        : `Finish ${activePart.name} and restart at ${firstRoundLabel} as piece ${nextRestartPieceNum}`
+                    }
+                  >
+                    {burstState.key > 0 && burstState.target === 'secondary' && (
+                      <>
+                        <span key={`ring-${burstState.key}`} className="round-burst-ring" aria-hidden="true" />
+                        <span key={`stars-${burstState.key}`} className="round-starburst is-compact" aria-hidden="true">
+                          <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
+                          <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
+                        </span>
+                      </>
+                    )}
+                    <span className="focus-finish-alt-top">
+                      <RotateCcw size={16} />
+                      <span>{partDone ? 'Restart' : 'Finish & Restart'}</span>
+                    </span>
+                    <span className="focus-finish-alt-sub">
+                      Start #{nextRestartPieceNum} ({firstRoundLabel})
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="focus-next-btn"
+              onClick={handleAdvanceRound}
+              aria-label={`Done, advance to round ${activePart.currentRound + 1}`}
+            >
+              {burstState.key > 0 && burstState.target === 'primary' && (
+                <>
+                  <span key={`ring-${burstState.key}`} className="round-burst-ring" aria-hidden="true" />
+                  <span key={`stars-${burstState.key}`} className="round-starburst" aria-hidden="true">
+                    <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
                   </span>
-                </span>
-                <span className="focus-next-btn-sub">
-                  <span>
-                    {completedRepeats < repeatCount - 1
-                      ? `Reset to ${activePart.rounds[0]?.label ?? 'Round 1'}`
-                      : `All ${repeatCount} pieces done`}
-                  </span>
-                  <ChevronRight size={18} />
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="focus-next-btn-top">
-                  <Check size={24} />
-                  <span>Done · Next Round</span>
-                </span>
-                <span className="focus-next-btn-sub">
-                  <span>Round {activePart.currentRound + 1}</span>
-                  <ChevronRight size={18} />
-                </span>
-              </>
-            )}
-          </button>
+                </>
+              )}
+              <span className="focus-next-btn-top">
+                <Check size={24} />
+                <span>Done · Next Round</span>
+              </span>
+              <span className="focus-next-btn-sub">
+                <span>Round {activePart.currentRound + 1}</span>
+                <ChevronRight size={18} />
+              </span>
+            </button>
+          )}
 
           <div className="focus-secondary-row">
             <button
@@ -645,52 +821,52 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
               )}
             </div>
 
-            {repeatCount > 1 ? (
-              partDone ? (
-                <button
-                  type="button"
-                  className="focus-done-part-btn is-done"
-                  onClick={() => {
-                    hapticTap(12);
-                    onTogglePartDone();
-                  }}
-                >
-                  <CheckCircle2 size={18} />
-                  <span>
-                    {repeatCount}/{repeatCount}
-                  </span>
-                </button>
-              ) : !shouldCompletePieceOnPrimary ? (
-                <button
-                  type="button"
-                  className="focus-done-part-btn"
-                  title={`Finish piece #${activePiece} and reset to first round`}
-                  onClick={() => {
-                    hapticTap(16);
-                    setStepAnim((prev) => ({ key: (prev?.key ?? 0) + 1, dir: 'next' }));
-                    setBurstKey((k) => k + 1);
-                    onCompletePiece();
-                  }}
-                >
-                  <CheckCircle2 size={18} />
-                  <span>Done #{activePiece}</span>
-                </button>
-              ) : null
-            ) : (
-              (isLastListedRound || partDone) && (
-                <button
-                  type="button"
-                  className={`focus-done-part-btn ${partDone ? 'is-done' : ''}`}
-                  onClick={() => {
-                    hapticTap(16);
-                    onTogglePartDone();
-                  }}
-                >
-                  <CheckCircle2 size={18} />
-                  <span>{partDone ? 'Done' : 'Finish'}</span>
-                </button>
-              )
-            )}
+            {!isLastListedRound &&
+              (repeatCount > 1 ? (
+                partDone ? (
+                  <button
+                    type="button"
+                    className="focus-done-part-btn is-done"
+                    onClick={() => {
+                      hapticTap(12);
+                      onTogglePartDone();
+                    }}
+                  >
+                    <CheckCircle2 size={18} />
+                    <span>
+                      {repeatCount}/{repeatCount}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="focus-done-part-btn"
+                    title={`Finish piece #${activePiece} and reset to first round`}
+                    onClick={() => {
+                      hapticTap(16);
+                      triggerAdvanceAnimation('primary');
+                      onCompletePiece();
+                    }}
+                  >
+                    <CheckCircle2 size={18} />
+                    <span>Done #{activePiece}</span>
+                  </button>
+                )
+              ) : (
+                partDone && (
+                  <button
+                    type="button"
+                    className="focus-done-part-btn is-done"
+                    onClick={() => {
+                      hapticTap(12);
+                      onTogglePartDone();
+                    }}
+                  >
+                    <CheckCircle2 size={18} />
+                    <span>Done</span>
+                  </button>
+                )
+              ))}
           </div>
         </aside>
       </div>
