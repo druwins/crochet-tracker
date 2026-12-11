@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -6,6 +6,7 @@ import {
   Columns2,
   HelpCircle,
   ListChecks,
+  Maximize2,
   Palette,
   Plus,
   Settings,
@@ -28,6 +29,12 @@ import { CounterDock } from './CounterDock';
 import { PartsSheetModal } from './PartsSheetModal';
 import { RoundImportModal } from './RoundImportModal';
 import { SuppliesSheetModal } from './SuppliesSheetModal';
+import { FocusModeView } from './FocusModeView';
+import {
+  getSavedWakeLockPreference,
+  saveWakeLockPreference,
+  useWakeLock,
+} from '../lib/wakeLock';
 
 interface ProjectWorkspaceProps {
   project: CrochetProject;
@@ -58,50 +65,57 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     ((mode: PdfExtractMode) => Promise<string>) | undefined
   >(undefined);
   const [toast, setToast] = useState<string | null>(null);
-  const [wakeLockActive, setWakeLockActive] = useState(false);
-  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [wakeLockPref, setWakeLockPref] = useState<boolean>(getSavedWakeLockPreference);
+  const [focusModeOpen, setFocusModeOpen] = useState(false);
+  const [focusKeepAwake, setFocusKeepAwake] = useState(true);
 
   const activePart =
     project.parts.find((p) => p.id === project.activePartId) ?? project.parts[0];
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
+      toastTimerRef.current = null;
     }, 2400);
   };
 
-  // Optional Screen Wake Lock so phone doesn't sleep mid-round
-  const toggleWakeLock = async () => {
-    if (!('wakeLock' in navigator)) {
+  // Resilient Screen Wake Lock (persisted preference + auto-enabled in Focus Mode, re-acquires on visibilitychange)
+  const desiredWakeLock = focusModeOpen ? focusKeepAwake : wakeLockPref;
+  const { supported: wakeLockSupported, active: wakeLockActive } = useWakeLock(
+    desiredWakeLock,
+    showToast
+  );
+
+  const toggleWorkspaceWakeLock = () => {
+    if (!wakeLockSupported) {
       showToast('Screen Wake Lock is not supported in this browser.');
       return;
     }
-    try {
-      if (wakeLockRef.current) {
-        await wakeLockRef.current.release();
-        wakeLockRef.current = null;
-        setWakeLockActive(false);
-        showToast('Screen auto-lock restored');
-      } else {
-        wakeLockRef.current = await navigator.wakeLock.request('screen');
-        setWakeLockActive(true);
-        wakeLockRef.current.addEventListener('release', () => {
-          setWakeLockActive(false);
-          wakeLockRef.current = null;
-        });
-        showToast('Screen will stay awake while crocheting');
-      }
-    } catch {
-      showToast('Could not keep screen awake.');
-    }
+    const next = !wakeLockPref;
+    setWakeLockPref(next);
+    saveWakeLockPreference(next);
+    showToast(next ? 'Screen will stay awake while crocheting' : 'Screen auto-lock restored');
   };
 
-  useEffect(() => {
-    return () => {
-      wakeLockRef.current?.release().catch(() => {});
-    };
-  }, []);
+  const toggleFocusWakeLock = () => {
+    if (!wakeLockSupported) {
+      showToast('Screen Wake Lock is not supported in this browser.');
+      return;
+    }
+    const next = !focusKeepAwake;
+    setFocusKeepAwake(next);
+    showToast(next ? 'Screen will stay awake in Focus Mode' : 'Screen auto-lock restored');
+  };
+
+  const openFocusMode = () => {
+    setFocusKeepAwake(true);
+    setFocusModeOpen(true);
+  };
 
   const updateActivePart = (updatedPart: ProjectPart) => {
     onUpdateProject({
@@ -269,10 +283,17 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
           </button>
           <button
             type="button"
-            className={`icon-btn ${wakeLockActive ? 'is-active' : ''}`}
+            className={`icon-btn ${wakeLockPref ? 'is-active' : ''}`}
             aria-label="Keep screen awake"
-            title={wakeLockActive ? 'Screen wake lock ON' : 'Keep screen awake while crocheting'}
-            onClick={toggleWakeLock}
+            aria-pressed={wakeLockPref}
+            title={
+              wakeLockActive
+                ? 'Screen wake lock ON'
+                : wakeLockPref
+                  ? 'Keep screen awake enabled'
+                  : 'Keep screen awake while crocheting'
+            }
+            onClick={toggleWorkspaceWakeLock}
           >
             <Sun size={19} />
           </button>
@@ -328,37 +349,49 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         </button>
       </div>
 
-      {/* Mode Switcher: Rounds | Split | Pattern */}
+      {/* Mode Switcher: Rounds | Split | Pattern + Focus launch */}
       <div className="mode-bar">
-        <div className="mode-segmented">
+        <div className="mode-bar-inner">
+          <div className="mode-segmented">
+            <button
+              type="button"
+              className={tab === 'rounds' ? 'is-active' : ''}
+              onClick={() => setTab('rounds')}
+            >
+              <ListChecks size={16} />
+              <span>Rounds</span>
+            </button>
+            <button
+              type="button"
+              className={tab === 'split' ? 'is-active' : ''}
+              onClick={() => setTab('split')}
+            >
+              <Columns2 size={16} />
+              <span>Split</span>
+            </button>
+            <button
+              type="button"
+              className={tab === 'pattern' ? 'is-active' : ''}
+              onClick={() => setTab('pattern')}
+            >
+              <BookOpen size={16} />
+              <span>
+                Pattern
+                {project.pattern.kind !== 'none'
+                  ? ` (${project.pattern.kind.toUpperCase()})`
+                  : ''}
+              </span>
+            </button>
+          </div>
           <button
             type="button"
-            className={tab === 'rounds' ? 'is-active' : ''}
-            onClick={() => setTab('rounds')}
+            className="focus-launch-btn"
+            aria-label="Open Focus Mode"
+            title="Distraction-free Focus Mode with keep-awake"
+            onClick={openFocusMode}
           >
-            <ListChecks size={16} />
-            <span>Rounds</span>
-          </button>
-          <button
-            type="button"
-            className={tab === 'split' ? 'is-active' : ''}
-            onClick={() => setTab('split')}
-          >
-            <Columns2 size={16} />
-            <span>Split</span>
-          </button>
-          <button
-            type="button"
-            className={tab === 'pattern' ? 'is-active' : ''}
-            onClick={() => setTab('pattern')}
-          >
-            <BookOpen size={16} />
-            <span>
-              Pattern
-              {project.pattern.kind !== 'none'
-                ? ` (${project.pattern.kind.toUpperCase()})`
-                : ''}
-            </span>
+            <Maximize2 size={15} />
+            <span>Focus</span>
           </button>
         </div>
       </div>
@@ -443,11 +476,34 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         }
       />
 
-      {/* Toast Notification */}
-      {toast && (
+      {/* Toast Notification (rendered inside FocusModeView when Focus Mode is open) */}
+      {toast && !focusModeOpen && (
         <div className="toast-pill" role="status" aria-live="polite">
           {toast}
         </div>
+      )}
+
+      {/* Distraction-free Focus Mode */}
+      {focusModeOpen && (
+        <FocusModeView
+          project={project}
+          activePart={activePart}
+          wakeLockActive={wakeLockActive}
+          wakeLockEnabled={focusKeepAwake}
+          onToggleWakeLock={toggleFocusWakeLock}
+          onSelectPart={(partId) => onUpdateProject({ ...project, activePartId: partId })}
+          onChangeRound={handleSelectRound}
+          onChangeStitchCounter={(count) =>
+            updateActivePart({ ...activePart, stitchCounter: count })
+          }
+          onTogglePartDone={() =>
+            updateActivePart({ ...activePart, completed: !activePart.completed })
+          }
+          onOpenStitchGuide={(stitchId) => onOpenStitchGuide(stitchId)}
+          onNotify={showToast}
+          toast={toast}
+          onClose={() => setFocusModeOpen(false)}
+        />
       )}
 
       {/* Modals */}

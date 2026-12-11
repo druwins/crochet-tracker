@@ -1,0 +1,489 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Info,
+  Minus,
+  Moon,
+  RotateCcw,
+  RotateCw,
+  Sun,
+  X,
+} from 'lucide-react';
+import type { CrochetProject, ProjectPart } from '../types';
+import { findMatchingStitches } from '../data/stitchGuide';
+
+const FOCUS_DIM_STORAGE_KEY = 'loopline-focus-dim';
+
+interface FocusModeViewProps {
+  project: CrochetProject;
+  activePart: ProjectPart;
+  wakeLockActive: boolean;
+  wakeLockEnabled: boolean;
+  onToggleWakeLock: () => void;
+  onSelectPart: (partId: string) => void;
+  onChangeRound: (nextRound: number) => void;
+  onChangeStitchCounter: (nextCount: number) => void;
+  onTogglePartDone: () => void;
+  onOpenStitchGuide?: (stitchId: string) => void;
+  onNotify: (message: string) => void;
+  toast?: string | null;
+  onClose: () => void;
+}
+
+type OrientationWithLock = ScreenOrientation & {
+  lock?: (orientation: string) => Promise<void>;
+  unlock?: () => void;
+};
+
+function hapticTap(ms = 12) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(ms);
+  }
+}
+
+function getSavedDimPreference(): boolean {
+  try {
+    return localStorage.getItem(FOCUS_DIM_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export const FocusModeView: React.FC<FocusModeViewProps> = ({
+  project,
+  activePart,
+  wakeLockActive,
+  wakeLockEnabled,
+  onToggleWakeLock,
+  onSelectPart,
+  onChangeRound,
+  onChangeStitchCounter,
+  onTogglePartDone,
+  onOpenStitchGuide,
+  onNotify,
+  toast,
+  onClose,
+}) => {
+  const enteredFullscreenRef = useRef(false);
+  const [dimMode, setDimMode] = useState<boolean>(getSavedDimPreference);
+  const [landscapeLocked, setLandscapeLocked] = useState(false);
+  const [pulseKey, setPulseKey] = useState(0);
+
+  const currentIdx = activePart.rounds.findIndex((r) => r.number === activePart.currentRound);
+  const resolvedIdx =
+    currentIdx >= 0
+      ? currentIdx
+      : activePart.currentRound >= 1 && activePart.currentRound <= activePart.rounds.length
+        ? activePart.currentRound - 1
+        : -1;
+
+  const currentStep = resolvedIdx >= 0 ? activePart.rounds[resolvedIdx] : undefined;
+  const prevStep = resolvedIdx > 0 ? activePart.rounds[resolvedIdx - 1] : undefined;
+  const nextStep =
+    resolvedIdx >= 0 && resolvedIdx < activePart.rounds.length - 1
+      ? activePart.rounds[resolvedIdx + 1]
+      : undefined;
+
+  const totalRounds = activePart.rounds.length;
+  const isLastListedRound = totalRounds > 0 && activePart.currentRound === totalRounds;
+  const progressPct =
+    totalRounds > 0
+      ? Math.min(100, Math.round((Math.min(activePart.currentRound, totalRounds) / totalRounds) * 100))
+      : 0;
+  const matchedStitches = currentStep ? findMatchingStitches(currentStep.instruction) : [];
+
+  const toggleDimMode = () => {
+    setDimMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(FOCUS_DIM_STORAGE_KEY, next ? 'true' : 'false');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleAdvanceRound = () => {
+    hapticTap(16);
+    setPulseKey((k) => k + 1);
+    onChangeRound(activePart.currentRound + 1);
+  };
+
+  const handlePrevRound = () => {
+    if (activePart.currentRound <= 1) return;
+    hapticTap(8);
+    onChangeRound(activePart.currentRound - 1);
+  };
+
+  const handleToggleLandscapeLock = async () => {
+    const orientation =
+      typeof screen !== 'undefined' ? (screen.orientation as OrientationWithLock | undefined) : undefined;
+
+    if (landscapeLocked) {
+      try {
+        orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
+      if (enteredFullscreenRef.current && document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => {});
+        enteredFullscreenRef.current = false;
+      }
+      setLandscapeLocked(false);
+      onNotify('Orientation unlocked');
+      return;
+    }
+
+    if (!orientation || typeof orientation.lock !== 'function') {
+      onNotify('Turn your phone sideways for landscape layout');
+      return;
+    }
+
+    try {
+      // Android Chrome/Edge require fullscreen before locking screen orientation
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+        enteredFullscreenRef.current = true;
+      }
+      await orientation.lock('landscape');
+      setLandscapeLocked(true);
+      onNotify('Locked to landscape');
+    } catch {
+      if (enteredFullscreenRef.current && document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => {});
+        enteredFullscreenRef.current = false;
+      }
+      onNotify('Turn your phone sideways for landscape layout');
+    }
+  };
+
+  // Release fullscreen / orientation lock cleanly on exit
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        enteredFullscreenRef.current = false;
+        setLandscapeLocked(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      try {
+        const orientation = screen.orientation as OrientationWithLock | undefined;
+        orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
+      if (enteredFullscreenRef.current && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+        enteredFullscreenRef.current = false;
+      }
+    };
+  }, []);
+
+  // Keep latest handlers in refs for keyboard listener
+  const keyboardHandlersRef = useRef({
+    onClose,
+    handleAdvanceRound,
+    handlePrevRound,
+  });
+  keyboardHandlersRef.current = {
+    onClose,
+    handleAdvanceRound,
+    handlePrevRound,
+  };
+
+  // Keyboard shortcuts (Escape to exit, Left/Right arrows to step rounds)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        keyboardHandlersRef.current.onClose();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const isInteractive =
+        target && (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
+      if (isInteractive) return;
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        keyboardHandlersRef.current.handleAdvanceRound();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        keyboardHandlersRef.current.handlePrevRound();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  return (
+    <div
+      className={`focus-overlay ${dimMode ? 'is-dim' : ''}`}
+      style={{ '--project-accent': project.accentColor } as React.CSSProperties}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Focus mode — ${project.name}`}
+    >
+      {/* Slim Top Utility Bar */}
+      <header className="focus-header">
+        <div className="focus-header-left">
+          <button
+            type="button"
+            className="focus-pill-btn focus-exit-btn"
+            onClick={onClose}
+            aria-label="Exit focus mode"
+          >
+            <X size={18} />
+            <span>Exit</span>
+          </button>
+
+          {project.parts.length > 1 ? (
+            <select
+              className="focus-part-select"
+              aria-label="Select project part"
+              value={activePart.id}
+              onChange={(e) => onSelectPart(e.target.value)}
+            >
+              {project.parts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (R{p.currentRound}
+                  {p.rounds.length > 0 ? `/${p.rounds.length}` : ''})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="focus-part-label">
+              {project.name} · {activePart.name}
+            </span>
+          )}
+        </div>
+
+        <div className="focus-header-actions">
+          <button
+            type="button"
+            className={`focus-pill-btn ${wakeLockEnabled ? 'is-active' : ''}`}
+            onClick={onToggleWakeLock}
+            aria-pressed={wakeLockEnabled}
+            title={
+              wakeLockActive
+                ? 'Screen wake lock active'
+                : wakeLockEnabled
+                  ? 'Keep screen awake enabled'
+                  : 'Allow screen to auto-lock'
+            }
+          >
+            <Sun size={16} />
+            <span className="focus-btn-label">{wakeLockEnabled ? 'Awake' : 'Auto-lock'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`focus-pill-btn ${dimMode ? 'is-active' : ''}`}
+            onClick={toggleDimMode}
+            aria-pressed={dimMode}
+            title="Toggle OLED dim mode to save battery"
+          >
+            <Moon size={16} />
+            <span className="focus-btn-label">Dim</span>
+          </button>
+
+          <button
+            type="button"
+            className={`focus-pill-btn ${landscapeLocked ? 'is-active' : ''}`}
+            onClick={() => void handleToggleLandscapeLock()}
+            aria-pressed={landscapeLocked}
+            title="Lock landscape orientation (or rotate your phone sideways)"
+          >
+            <RotateCw size={16} />
+            <span className="focus-btn-label">{landscapeLocked ? 'Unlock' : 'Landscape'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Stage: Stacked in Portrait, Side-by-Side in Landscape */}
+      <div className="focus-stage">
+        {/* Reading / Current Round Pane */}
+        <section className="focus-reading-pane" aria-live="polite">
+          <div className="focus-meta-row">
+            <span className="focus-round-badge" key={pulseKey}>
+              {currentStep ? currentStep.label : `Round ${activePart.currentRound}`}
+            </span>
+            {totalRounds > 0 && (
+              <span className="focus-progress-text">
+                of {totalRounds} · {progressPct}%
+              </span>
+            )}
+            {currentStep?.stitchCount && (
+              <span className="focus-stitch-badge">{currentStep.stitchCount}</span>
+            )}
+          </div>
+
+          {totalRounds > 0 && (
+            <div className="focus-progress-track" aria-hidden="true">
+              <div className="focus-progress-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+          )}
+
+          <div className="focus-instruction-scroll">
+            {currentStep ? (
+              <>
+                {currentStep.beforeNote && (
+                  <div className="focus-callout is-before">
+                    <span className="focus-callout-label">
+                      <Info size={14} />
+                      Before {currentStep.label}
+                    </span>
+                    <p>{currentStep.beforeNote}</p>
+                  </div>
+                )}
+                {!currentStep.beforeNote && prevStep?.afterNote && (
+                  <div className="focus-callout is-reminder">
+                    <span className="focus-callout-label">
+                      <Info size={14} />
+                      Before {currentStep.label} (after {prevStep.label})
+                    </span>
+                    <p>{prevStep.afterNote}</p>
+                  </div>
+                )}
+
+                <p className="focus-instruction-text">{currentStep.instruction}</p>
+
+                {currentStep.note && <p className="focus-step-note">{currentStep.note}</p>}
+
+                {currentStep.afterNote && (
+                  <div className="focus-callout is-after">
+                    <span className="focus-callout-label">
+                      <Info size={14} />
+                      After {currentStep.label}
+                    </span>
+                    <p>{currentStep.afterNote}</p>
+                  </div>
+                )}
+
+                {onOpenStitchGuide && matchedStitches.length > 0 && (
+                  <div className="focus-stitch-hints" aria-label="Stitches in this round">
+                    {matchedStitches.slice(0, 5).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        className="focus-stitch-chip"
+                        onClick={() => onOpenStitchGuide(st.id)}
+                      >
+                        {st.abbreviation || st.name} ?
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="focus-free-count">
+                <div className="focus-free-number">Round {activePart.currentRound}</div>
+                <p className="focus-free-sub">
+                  {totalRounds === 0
+                    ? 'Free-counting mode'
+                    : `Past last listed round (${totalRounds})`}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Next Round Peek */}
+          {nextStep ? (
+            <div className="focus-next-peek">
+              <span className="focus-next-label">Up next · {nextStep.label}</span>
+              <span className="focus-next-text">{nextStep.instruction}</span>
+            </div>
+          ) : isLastListedRound ? (
+            <div className="focus-next-peek is-final">
+              <span className="focus-next-label">Final listed round</span>
+              <span className="focus-next-text">
+                {activePart.completed ? `${activePart.name} marked done` : `Tap Finish Part when complete`}
+              </span>
+            </div>
+          ) : null}
+        </section>
+
+        {/* Oversized Thumb Action Pane */}
+        <aside className="focus-action-pane" aria-label="Round controls">
+          <button
+            type="button"
+            className="focus-next-btn"
+            onClick={handleAdvanceRound}
+            aria-label={`Done, advance to round ${activePart.currentRound + 1}`}
+          >
+            <span className="focus-next-btn-top">
+              <Check size={24} />
+              <span>Done · Next Round</span>
+            </span>
+            <span className="focus-next-btn-sub">
+              <span>Round {activePart.currentRound + 1}</span>
+              <ChevronRight size={18} />
+            </span>
+          </button>
+
+          <div className="focus-secondary-row">
+            <button
+              type="button"
+              className="focus-prev-btn"
+              disabled={activePart.currentRound <= 1}
+              onClick={handlePrevRound}
+              aria-label="Previous round"
+            >
+              <Minus size={20} />
+              <span>Prev</span>
+            </button>
+
+            <div className="focus-stitch-counter" role="group" aria-label="Stitch counter">
+              <button
+                type="button"
+                className="focus-stitch-tap"
+                onClick={() => {
+                  hapticTap(6);
+                  onChangeStitchCounter(activePart.stitchCounter + 1);
+                }}
+              >
+                <span className="focus-stitch-tap-label">Stitches</span>
+                <span className="focus-stitch-tap-val">{activePart.stitchCounter}</span>
+              </button>
+              {activePart.stitchCounter > 0 && (
+                <button
+                  type="button"
+                  className="focus-stitch-reset"
+                  aria-label="Reset stitch counter"
+                  onClick={() => onChangeStitchCounter(0)}
+                >
+                  <RotateCcw size={15} />
+                </button>
+              )}
+            </div>
+
+            {(isLastListedRound || activePart.completed) && (
+              <button
+                type="button"
+                className={`focus-done-part-btn ${activePart.completed ? 'is-done' : ''}`}
+                onClick={() => {
+                  hapticTap(16);
+                  onTogglePartDone();
+                }}
+              >
+                <CheckCircle2 size={18} />
+                <span>{activePart.completed ? 'Done' : 'Finish'}</span>
+              </button>
+            )}
+          </div>
+        </aside>
+      </div>
+      {toast && (
+        <div className="toast-pill focus-toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+};
