@@ -378,6 +378,10 @@ export const ProjectsHome: React.FC<ProjectsHomeProps> = ({
           </>
         )}
       </main>
+
+      <footer className="home-footer">
+        <p>&copy; {new Date().getFullYear()} LoopLine. All rights reserved.</p>
+      </footer>
     </div>
   );
 };

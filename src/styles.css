@@ -492,6 +492,23 @@ button {
   margin-top: 2px;
 }
 
+.home-content {
+  flex: 1;
+}
+
+.home-footer {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.home-footer p {
+  margin: 0;
+}
+
 /* ==================== Project Workspace Shell ==================== */
 
 .workspace-shell {
