@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalDialogProps {
@@ -17,6 +17,9 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   children,
 }) => {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const titleId = useId();
+  const supportsClosedBy =
+    typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -37,12 +40,28 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
     <dialog
       ref={dialogRef}
       className="app-dialog"
+      aria-labelledby={titleId}
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onClose={() => {
+        if (open) {
+          onClose();
+        }
+      }}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
       onClick={(e) => {
-        if (e.target === dialogRef.current) {
+        if (supportsClosedBy) return;
+        const dialog = dialogRef.current;
+        if (!dialog || e.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const isDialogContent =
+          rect.top <= e.clientY &&
+          e.clientY <= rect.top + rect.height &&
+          rect.left <= e.clientX &&
+          e.clientX <= rect.left + rect.width;
+        if (!isDialogContent) {
           onClose();
         }
       }}
@@ -50,7 +69,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       <div className="dialog-card">
         <div className="dialog-header">
           <div>
-            <h2>{title}</h2>
+            <h2 id={titleId}>{title}</h2>
             {subtitle && <p className="dialog-subtitle">{subtitle}</p>}
           </div>
           <button

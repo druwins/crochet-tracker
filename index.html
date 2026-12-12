@@ -6,6 +6,12 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data: blob:; connect-src 'self' blob: data:; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'; media-src 'none'; manifest-src 'self'"
+    />
     <meta name="theme-color" content="#c25e44" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1c1917" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -15,13 +21,29 @@
       name="description"
       content="Track crochet rounds, multi-part projects, and read PDF or EPUB patterns offline right on your phone."
     />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>LoopLine — Crochet Tracker</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main class="noscript-shell">
+        <section class="noscript-card" aria-labelledby="noscript-title">
+          <h1 id="noscript-title">JavaScript is required</h1>
+          <p>
+            LoopLine runs entirely in your browser to track crochet rounds, store projects locally
+            in IndexedDB, and render PDF or EPUB patterns offline.
+          </p>
+          <p>
+            Please enable JavaScript in your browser settings and reload this page to use LoopLine.
+          </p>
+        </section>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

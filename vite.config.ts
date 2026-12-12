@@ -27,7 +27,7 @@ function offlineServiceWorkerPlugin(base: string): Plugin {
       walk(distDir);
 
       const indexUrl = `${normalizedBase}index.html`;
-      const cacheVersion = `loopline-cache-${Date.now()}`;
+      const cacheVersion = `loopline-cache-v2-${Date.now()}`;
       const swSource = `// Auto-generated offline PWA service worker for LoopLine
 const CACHE_NAME = ${JSON.stringify(cacheVersion)};
 const INDEX_URL = ${JSON.stringify(indexUrl)};
@@ -67,8 +67,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_URL, copy));
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_URL, copy));
+          }
           return response;
         })
         .catch(() => caches.match(INDEX_URL))

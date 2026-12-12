@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-ZqH49XXDHWX+G2bjMIoOtkcYPk5GlHTG+TZAo59C4Ek='; style-src 'sha256-iM3l92kJqZ174n9jqsE+aOMgRVLnXZL0dkALDoXOoWE='; img-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; connect-src 'none'; font-src 'none'; frame-src 'none'; media-src 'none'"
+    />
+    <meta name="theme-color" content="#c25e44" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1917" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/crochet-tracker/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/crochet-tracker/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/crochet-tracker/favicon-32x32.png" />
+    <link rel="apple-touch-icon" href="/crochet-tracker/apple-touch-icon.svg" />
+    <title>Page Not Found — LoopLine</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #faf6f0;
+        --surface: #ffffff;
+        --surface-muted: #f2ebe1;
+        --border: #e5dacb;
+        --text: #26201c;
+        --text-muted: #6e6259;
+        --accent: #c25e44;
+        --accent-soft: rgba(194, 94, 68, 0.12);
+        --shadow-sm: 0 1px 3px rgba(38, 32, 28, 0.06);
+        --shadow-md: 0 6px 20px rgba(38, 32, 28, 0.08);
+        --radius-md: 14px;
+        --radius-lg: 20px;
+        --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+      }
+
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: #171412;
+        --surface: #221e1b;
+        --surface-muted: #2c2723;
+        --border: #3a332d;
+        --text: #f5efe7;
+        --text-muted: #b8aba0;
+        --accent: #d9775c;
+        --accent-soft: rgba(217, 119, 92, 0.18);
+        --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
+        --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          color-scheme: dark;
+          --bg: #171412;
+          --surface: #221e1b;
+          --surface-muted: #2c2723;
+          --border: #3a332d;
+          --text: #f5efe7;
+          --text-muted: #b8aba0;
+          --accent: #d9775c;
+          --accent-soft: rgba(217, 119, 92, 0.18);
+          --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
+          --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .page-shell {
+        min-height: 100dvh;
+        max-width: 680px;
+        margin: 0 auto;
+        padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .not-found-main {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .not-found-card {
+        width: 100%;
+        max-width: 480px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: 36px 24px;
+        text-align: center;
+        box-shadow: var(--shadow-sm);
+      }
+
+      .brand-icon {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 14px;
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: var(--shadow-sm);
+      }
+
+      .status-pill {
+        display: inline-block;
+        padding: 3px 10px;
+        margin-bottom: 12px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+
+      .not-found-card h1 {
+        margin: 0 0 10px;
+        font-size: 1.45rem;
+        letter-spacing: -0.02em;
+      }
+
+      .not-found-card p {
+        margin: 0 auto 24px;
+        max-width: 380px;
+        color: var(--text-muted);
+        line-height: 1.55;
+        font-size: 0.96rem;
+      }
+
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        padding: 10px 22px;
+        border: none;
+        border-radius: var(--radius-md);
+        background: var(--accent);
+        color: #ffffff;
+        font: inherit;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      .btn-primary:focus-visible,
+      .footer-link-btn:focus-visible,
+      .dialog-close:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .page-footer {
+        margin-top: auto;
+        padding: 16px 0 env(safe-area-inset-bottom);
+        border-top: 1px solid var(--border);
+        text-align: center;
+        font-size: 0.82rem;
+        color: var(--text-muted);
+      }
+
+      .footer-line {
+        margin: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px 10px;
+        line-height: 1.5;
+      }
+
+      .footer-sep {
+        opacity: 0.7;
+      }
+
+      .footer-link-btn {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 6px;
+        margin: -4px -6px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-muted);
+        font: inherit;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+      }
+
+      .footer-link-btn:hover {
+        color: var(--text);
+        background: var(--surface-muted);
+      }
+
+      .app-dialog {
+        padding: 0;
+        border: none;
+        background: transparent;
+        max-width: min(540px, calc(100vw - 24px));
+        width: 100%;
+        max-height: 90dvh;
+        overflow: visible;
+        color: var(--text);
+      }
+
+      .app-dialog::backdrop {
+        background: rgba(20, 16, 13, 0.54);
+        backdrop-filter: blur(2px);
+      }
+
+      .dialog-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-md);
+        display: flex;
+        flex-direction: column;
+        max-height: 88dvh;
+        overflow: hidden;
+      }
+
+      .dialog-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 16px 12px 20px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .dialog-header h2 {
+        margin: 0;
+        font-size: 1.1rem;
+      }
+
+      .dialog-subtitle {
+        margin: 3px 0 0;
+        font-size: 0.82rem;
+        color: var(--text-muted);
+      }
+
+      .dialog-close {
+        min-width: 36px;
+        min-height: 36px;
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 1.35rem;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .dialog-close:hover {
+        background: var(--surface-muted);
+        color: var(--text);
+      }
+
+      .dialog-body {
+        padding: 16px 20px 20px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        font-size: 0.92rem;
+        line-height: 1.55;
+      }
+
+      .dialog-body p {
+        margin: 0;
+        color: var(--text-muted);
+      }
+
+      .dialog-body code {
+        font-family: var(--font-mono);
+        font-size: 0.85em;
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: var(--surface-muted);
+        color: var(--text);
+      }
+
+      .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        padding-top: 6px;
+      }
+
+      .btn-sm {
+        min-height: 38px;
+        padding: 7px 14px;
+        font-size: 0.86rem;
+        border-radius: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page-shell">
+      <main class="not-found-main">
+        <section class="not-found-card" aria-labelledby="not-found-heading">
+          <div class="brand-icon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="56" height="56">
+              <rect width="512" height="512" rx="112" fill="#c25e44" />
+              <circle cx="242" cy="264" r="144" fill="#faf6f0" />
+              <path
+                d="M128 214c44-42 126-48 188-10M112 270c56-40 152-38 224 14M136 328c54-26 130-16 184 26M228 122c38 56 46 144 12 214M288 134c30 58 28 136-10 198"
+                fill="none"
+                stroke="#c25e44"
+                stroke-width="18"
+                stroke-linecap="round"
+              />
+              <path
+                d="M322 184L420 86"
+                stroke="#2f2724"
+                stroke-width="24"
+                stroke-linecap="round"
+              />
+              <path
+                d="M420 86c16-16 32-4 20 14-8 12-22 10-28 2"
+                fill="none"
+                stroke="#2f2724"
+                stroke-width="18"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M138 364c-24 22-40 46-24 68 18 24 66 4 102 18"
+                fill="none"
+                stroke="#faf6f0"
+                stroke-width="18"
+                stroke-linecap="round"
+              />
+            </svg>
+          </div>
+          <span class="status-pill">404</span>
+          <h1 id="not-found-heading">Page not found</h1>
+          <p>
+            Looks like a dropped stitch &mdash; the page you requested does not exist in LoopLine.
+          </p>
+          <a id="home-link" class="btn-primary" href="/crochet-tracker/">Back to LoopLine</a>
+        </section>
+      </main>
+
+      <footer class="page-footer">
+        <p class="footer-line">
+          <span>
+            &copy; <span id="copyright-year">2026</span> Brian Amelio. All rights reserved.
+          </span>
+          <span class="footer-sep" aria-hidden="true">&middot;</span>
+          <button type="button" id="privacy-btn" class="footer-link-btn">Privacy</button>
+        </p>
+      </footer>
+    </div>
+
+    <dialog id="privacy-dialog" class="app-dialog" closedby="any" aria-labelledby="privacy-title">
+      <div class="dialog-card">
+        <div class="dialog-header">
+          <div>
+            <h2 id="privacy-title">Privacy &amp; Data Notice</h2>
+            <p class="dialog-subtitle">How LoopLine stores and processes your data</p>
+          </div>
+          <button type="button" class="dialog-close" id="privacy-close-x" aria-label="Close dialog">
+            &times;
+          </button>
+        </div>
+        <div class="dialog-body">
+          <p>
+            LoopLine runs entirely in your browser. Crochet projects, progress, and uploaded
+            PDF/EPUB/text/image patterns are stored locally on your device in IndexedDB
+            (<code>loopline-crochet-db</code>), and display/wake-lock settings are stored in
+            <code>localStorage</code>.
+          </p>
+          <p>
+            All pattern parsing and rendering happen locally on your device. LoopLine uses no user
+            accounts, backend APIs, analytics, ads, or tracking cookies. You can clear stored data
+            anytime inside the app or via your browser&rsquo;s site data settings.
+          </p>
+          <div class="dialog-actions">
+            <button type="button" class="btn-primary btn-sm" id="privacy-close-btn">Close</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <script>
+      (function () {
+        var repoPrefix = '/crochet-tracker/';
+        var pathname = window.location.pathname || '/';
+        var appRoot =
+          pathname === '/crochet-tracker' || pathname.indexOf(repoPrefix) === 0
+            ? repoPrefix
+            : '/';
+
+        var homeLink = document.getElementById('home-link');
+        if (homeLink) {
+          homeLink.setAttribute('href', appRoot);
+        }
+
+        if (appRoot === '/') {
+          var iconLinks = document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]');
+          for (var i = 0; i < iconLinks.length; i++) {
+            var href = iconLinks[i].getAttribute('href');
+            if (href && href.indexOf(repoPrefix) === 0) {
+              iconLinks[i].setAttribute('href', '/' + href.slice(repoPrefix.length));
+            }
+          }
+        }
+
+        try {
+          var savedTheme = window.localStorage.getItem('loopline-theme');
+          if (savedTheme === 'light' || savedTheme === 'dark') {
+            document.documentElement.dataset.theme = savedTheme;
+          }
+        } catch (e) {}
+
+        var yearEl = document.getElementById('copyright-year');
+        var year = new Date().getFullYear();
+        if (yearEl && year > 2026) {
+          yearEl.textContent = '2026\u2013' + year;
+        }
+
+        var dialog = document.getElementById('privacy-dialog');
+        var openBtn = document.getElementById('privacy-btn');
+        var closeX = document.getElementById('privacy-close-x');
+        var closeBtn = document.getElementById('privacy-close-btn');
+
+        if (dialog && openBtn) {
+          openBtn.addEventListener('click', function () {
+            if (!dialog.open) dialog.showModal();
+          });
+          if (closeX) {
+            closeX.addEventListener('click', function () {
+              dialog.close();
+            });
+          }
+          if (closeBtn) {
+            closeBtn.addEventListener('click', function () {
+              dialog.close();
+            });
+          }
+          if (typeof HTMLDialogElement === 'undefined' || !('closedBy' in HTMLDialogElement.prototype)) {
+            dialog.addEventListener('click', function (event) {
+              if (event.target !== dialog) return;
+              var rect = dialog.getBoundingClientRect();
+              var isDialogContent =
+                rect.top <= event.clientY &&
+                event.clientY <= rect.top + rect.height &&
+                rect.left <= event.clientX &&
+                event.clientX <= rect.left + rect.width;
+              if (!isDialogContent) {
+                dialog.close();
+              }
+            });
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>

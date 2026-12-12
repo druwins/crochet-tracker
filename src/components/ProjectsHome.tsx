@@ -24,6 +24,16 @@ import {
   type LibraryDocument,
   type ThemePreference,
 } from '../types';
+import { PrivacyModal } from './PrivacyModal';
+
+const COPYRIGHT_START_YEAR = 2026;
+
+function getCopyrightYearRange(): string {
+  const currentYear = new Date().getFullYear();
+  return currentYear > COPYRIGHT_START_YEAR
+    ? `${COPYRIGHT_START_YEAR}–${currentYear}`
+    : String(COPYRIGHT_START_YEAR);
+}
 
 export type HomeTab = 'projects' | 'library';
 
@@ -70,6 +80,8 @@ export const ProjectsHome: React.FC<ProjectsHomeProps> = ({
 }) => {
   const libraryUploadRef = useRef<HTMLInputElement | null>(null);
   const [uploadingBook, setUploadingBook] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const copyrightYearRange = getCopyrightYearRange();
 
   const handleLibraryFileChange = async (file: File | undefined) => {
     if (!file) return;
@@ -380,8 +392,22 @@ export const ProjectsHome: React.FC<ProjectsHomeProps> = ({
       </main>
 
       <footer className="home-footer">
-        <p>&copy; {new Date().getFullYear()} LoopLine. All rights reserved.</p>
+        <p className="home-footer-line">
+          <span>&copy; {copyrightYearRange} Brian Amelio. All rights reserved.</span>
+          <span className="home-footer-sep" aria-hidden="true">
+            &middot;
+          </span>
+          <button
+            type="button"
+            className="footer-link-btn"
+            onClick={() => setPrivacyOpen(true)}
+          >
+            Privacy
+          </button>
+        </p>
       </footer>
+
+      <PrivacyModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>
   );
 };
