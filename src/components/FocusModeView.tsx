@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Info,
   Minus,
   Moon,
@@ -24,6 +26,7 @@ import {
   type ProjectPart,
 } from '../types';
 import { findMatchingStitches } from '../data/stitchGuide';
+import { getFocusInstructionDensity } from '../lib/focusLayout';
 
 const FOCUS_DIM_STORAGE_KEY = 'loopline-focus-dim';
 
@@ -67,6 +70,87 @@ function getSavedDimPreference(): boolean {
   }
 }
 
+interface FocusCalloutProps {
+  variant: 'before' | 'reminder' | 'after';
+  label: string;
+  text: string;
+}
+
+const FocusCallout: React.FC<FocusCalloutProps> = ({ variant, label, text }) => {
+  const calloutRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLParagraphElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [text, label]);
+
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      if (!bodyRef.current || expanded) return;
+      const overflows = bodyRef.current.scrollHeight > bodyRef.current.clientHeight + 2;
+      setIsTruncated(overflows);
+    };
+
+    measure();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text, expanded]);
+
+  const canToggle = isTruncated || expanded;
+
+  const handleToggle = () => {
+    setExpanded((prev) => {
+      const next = !prev;
+      if (next) {
+        requestAnimationFrame(() => {
+          calloutRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        });
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div
+      ref={calloutRef}
+      className={`focus-callout is-${variant} ${expanded ? 'is-expanded' : ''} ${canToggle ? 'is-collapsible' : ''}`}
+    >
+      <div className="focus-callout-head">
+        <span className="focus-callout-label">
+          <Info size={14} aria-hidden="true" />
+          <span>{label}</span>
+        </span>
+        {canToggle && (
+          <button
+            type="button"
+            className="focus-callout-toggle"
+            aria-expanded={expanded}
+            onClick={handleToggle}
+          >
+            <span>{expanded ? 'Less' : 'More'}</span>
+            {expanded ? (
+              <ChevronUp size={14} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={14} aria-hidden="true" />
+            )}
+          </button>
+        )}
+      </div>
+      <p ref={bodyRef} className={`focus-callout-body ${expanded ? '' : 'is-clamped'}`}>
+        {text}
+      </p>
+    </div>
+  );
+};
+
 export const FocusModeView: React.FC<FocusModeViewProps> = ({
   project,
   activePart,
@@ -88,6 +172,7 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   onClose,
 }) => {
   const enteredFullscreenRef = useRef(false);
+  const instructionScrollRef = useRef<HTMLDivElement | null>(null);
   const stitchInputRef = useRef<HTMLInputElement | null>(null);
   const cancelStitchEditRef = useRef(false);
   const [dimMode, setDimMode] = useState<boolean>(getSavedDimPreference);
@@ -157,9 +242,20 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
     ? `Total in ${stepUnitLabel}: ${parsedStitchTotal.value}${parsedStitchTotal.unit ? ` ${parsedStitchTotal.unit}` : ''}`
     : undefined;
   const showDonePartBtn = !isLastListedRound && (repeatCount > 1 || partDone);
+  const beforeCalloutText = currentStep?.beforeNote || (!currentStep?.beforeNote ? prevStep?.afterNote : undefined);
+  const additionalTextLength =
+    (beforeCalloutText?.trim().length ?? 0) +
+    (currentStep?.note?.trim().length ?? 0) +
+    (currentStep?.afterNote?.trim().length ?? 0);
+  const instructionDensity = currentStep
+    ? getFocusInstructionDensity(currentStep.instruction, additionalTextLength)
+    : 'short';
 
   useEffect(() => {
     setEditingStitches(false);
+    if (instructionScrollRef.current) {
+      instructionScrollRef.current.scrollTop = 0;
+    }
   }, [activePart.id, activePart.currentRound]);
 
   const openStitchEditor = () => {
@@ -557,90 +653,91 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
             key={stepAnim ? `${activePart.id}-${stepAnim.key}` : activePart.id}
             className={`focus-step-stage ${stepAnim ? `is-anim-${stepAnim.dir}` : ''}`}
           >
-            <div className="focus-instruction-scroll">
-              {currentStep ? (
-                <>
-                  {currentStep.beforeNote && (
-                    <div className="focus-callout is-before">
-                      <span className="focus-callout-label">
-                        <Info size={14} />
-                        Before {currentStep.label}
-                      </span>
-                      <p>{currentStep.beforeNote}</p>
-                    </div>
-                  )}
-                  {!currentStep.beforeNote && prevStep?.afterNote && (
-                    <div className="focus-callout is-reminder">
-                      <span className="focus-callout-label">
-                        <Info size={14} />
-                        Before {currentStep.label} (after {prevStep.label})
-                      </span>
-                      <p>{prevStep.afterNote}</p>
-                    </div>
-                  )}
+            <div className="focus-instruction-scroll" ref={instructionScrollRef}>
+              <div className="focus-instruction-content">
+                {currentStep ? (
+                  <>
+                    {currentStep.beforeNote && (
+                      <FocusCallout
+                        key={`${activePart.id}-${currentStep.id}-before`}
+                        variant="before"
+                        label={`Before ${currentStep.label}`}
+                        text={currentStep.beforeNote}
+                      />
+                    )}
+                    {!currentStep.beforeNote && prevStep?.afterNote && (
+                      <FocusCallout
+                        key={`${activePart.id}-${currentStep.id}-reminder`}
+                        variant="reminder"
+                        label={`Before ${currentStep.label} (after ${prevStep.label})`}
+                        text={prevStep.afterNote}
+                      />
+                    )}
 
-                  <p className="focus-instruction-text">{currentStep.instruction}</p>
+                    <p className={`focus-instruction-text is-density-${instructionDensity}`}>
+                      {currentStep.instruction}
+                    </p>
 
-                  {parsedStitchTotal && (
-                    <div
-                      className={`focus-stitch-total-subtle ${stitchTargetReached ? 'is-target-reached' : ''}`}
-                      aria-label={stitchFeatureAriaLabel}
-                    >
-                      <span className="focus-stitch-total-num">{parsedStitchTotal.value}</span>
-                      <span className="focus-stitch-total-label">
-                        {parsedStitchTotal.unit ? `${parsedStitchTotal.unit} in ` : 'in '}
-                        {stepUnitLabel}
-                      </span>
-                      {stitchCountDelta !== null && stitchCountDelta !== 0 && (
-                        <span
-                          className={`focus-stitch-delta ${stitchCountDelta > 0 ? 'is-inc' : 'is-dec'}`}
-                          title={`${stitchCountDelta > 0 ? '+' : ''}${stitchCountDelta} compared to ${prevStep?.label ?? 'previous'}`}
-                        >
-                          {stitchCountDelta > 0
-                            ? `+${stitchCountDelta}`
-                            : `−${Math.abs(stitchCountDelta)}`}
+                    {parsedStitchTotal && (
+                      <div
+                        className={`focus-stitch-total-subtle ${stitchTargetReached ? 'is-target-reached' : ''}`}
+                        aria-label={stitchFeatureAriaLabel}
+                      >
+                        <span className="focus-stitch-total-num">{parsedStitchTotal.value}</span>
+                        <span className="focus-stitch-total-label">
+                          {parsedStitchTotal.unit ? `${parsedStitchTotal.unit} in ` : 'in '}
+                          {stepUnitLabel}
                         </span>
-                      )}
-                    </div>
-                  )}
+                        {stitchCountDelta !== null && stitchCountDelta !== 0 && (
+                          <span
+                            className={`focus-stitch-delta ${stitchCountDelta > 0 ? 'is-inc' : 'is-dec'}`}
+                            title={`${stitchCountDelta > 0 ? '+' : ''}${stitchCountDelta} compared to ${prevStep?.label ?? 'previous'}`}
+                          >
+                            {stitchCountDelta > 0
+                              ? `+${stitchCountDelta}`
+                              : `−${Math.abs(stitchCountDelta)}`}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
-                  {currentStep.note && <p className="focus-step-note">{currentStep.note}</p>}
+                    {currentStep.note && <p className="focus-step-note">{currentStep.note}</p>}
 
-                  {currentStep.afterNote && (
-                    <div className="focus-callout is-after">
-                      <span className="focus-callout-label">
-                        <Info size={14} />
-                        After {currentStep.label}
-                      </span>
-                      <p>{currentStep.afterNote}</p>
-                    </div>
-                  )}
+                    {currentStep.afterNote && (
+                      <FocusCallout
+                        key={`${activePart.id}-${currentStep.id}-after`}
+                        variant="after"
+                        label={`After ${currentStep.label}`}
+                        text={currentStep.afterNote}
+                      />
+                    )}
 
-                  {onOpenStitchGuide && matchedStitches.length > 0 && (
-                    <div className="focus-stitch-hints" aria-label="Stitches in this round">
-                      {matchedStitches.slice(0, 5).map((st) => (
-                        <button
-                          key={st.id}
-                          type="button"
-                          className="focus-stitch-chip"
-                          onClick={() => onOpenStitchGuide(st.id)}
-                        >
-                          {st.abbreviation || st.name} ?
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="focus-free-count">
-                  <div className="focus-free-number">Round {activePart.currentRound}</div>
-                  <p className="focus-free-sub">
-                    {totalRounds === 0
-                      ? 'Free-counting mode'
-                      : `Past last listed round (${totalRounds})`}
-                  </p>
-                </div>
-              )}
+                    {onOpenStitchGuide && matchedStitches.length > 0 && (
+                      <div className="focus-stitch-hints" aria-label="Stitches in this round">
+                        {matchedStitches.slice(0, 5).map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            className="focus-stitch-chip"
+                            onClick={() => onOpenStitchGuide(st.id)}
+                          >
+                            {st.abbreviation || st.name} ?
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="focus-free-count">
+                    <div className="focus-free-number">Round {activePart.currentRound}</div>
+                    <p className="focus-free-sub">
+                      {totalRounds === 0
+                        ? 'Free-counting mode'
+                        : `Past last listed round (${totalRounds})`}
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Next Round Peek */}
