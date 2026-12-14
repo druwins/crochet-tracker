@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, ChevronRight, Minus, Plus, Repeat2, RotateCcw } from 'lucide-react';
+import { Check, ChevronRight, Clock, Minus, Plus, Repeat2, RotateCcw } from 'lucide-react';
 import {
   getPartActivePieceNumber,
   getPartCompletedRepeats,
@@ -7,6 +7,7 @@ import {
   isPartCompleted,
   type ProjectPart,
 } from '../types';
+import { useRoundStartedInfo } from '../lib/roundTime';
 
 interface CounterDockProps {
   part: ProjectPart;
@@ -48,6 +49,9 @@ export const CounterDock: React.FC<CounterDockProps> = ({
   const completedRepeats = getPartCompletedRepeats(part);
   const activePiece = getPartActivePieceNumber(part);
   const partDone = isPartCompleted(part);
+  const roundStartedInfo = useRoundStartedInfo(
+    showInstructionTicker ? part.roundStartedAt : undefined
+  );
 
   const currentStep =
     part.rounds.find((r) => r.number === part.currentRound) ??
@@ -138,6 +142,17 @@ export const CounterDock: React.FC<CounterDockProps> = ({
               Round {part.currentRound}
               {part.rounds.length > 0 ? ` of ${part.rounds.length}` : ''}
             </span>
+          )}
+          {roundStartedInfo && (
+            <time
+              dateTime={roundStartedInfo.iso}
+              className={`dock-started-pill ${roundStartedInfo.isFresh ? 'is-fresh' : ''}`}
+              title={roundStartedInfo.exactTitle}
+              aria-live="off"
+            >
+              <Clock size={11} aria-hidden="true" />
+              <span>{roundStartedInfo.shortLabel}</span>
+            </time>
           )}
           {repeatCount > 1 && !partDone && onCompletePiece && (
             <button

@@ -42,6 +42,8 @@ export interface ProjectPart {
   repeatCount?: number;
   /** How many full pieces of this section have been completed (0..repeatCount) */
   completedRepeats?: number;
+  /** Epoch ms when the current round was started (e.g. after tapping Done / Next Round) */
+  roundStartedAt?: number;
 }
 
 export const MAX_PART_REPEATS = 99;
@@ -354,6 +356,7 @@ export function setPartCompletedRepeats(
       completed: false,
       currentRound: firstRound,
       stitchCounter: 0,
+      roundStartedAt: Date.now(),
     };
   }
 
@@ -417,6 +420,7 @@ export function finishAndRestartPartPiece(part: ProjectPart): {
         completed: false,
         currentRound: firstRound,
         stitchCounter: 0,
+        roundStartedAt: Date.now(),
       },
       completedCount: nextCompleted,
       totalCount: 1,
@@ -432,6 +436,7 @@ export function finishAndRestartPartPiece(part: ProjectPart): {
       completed: false,
       currentRound: firstRound,
       stitchCounter: 0,
+      roundStartedAt: Date.now(),
     },
     completedCount: clampedCompleted,
     totalCount: nextTotal,

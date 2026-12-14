@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
   Info,
   Minus,
   Moon,
@@ -27,6 +28,7 @@ import {
 } from '../types';
 import { findMatchingStitches } from '../data/stitchGuide';
 import { getFocusInstructionDensity } from '../lib/focusLayout';
+import { useRoundStartedInfo } from '../lib/roundTime';
 
 const FOCUS_DIM_STORAGE_KEY = 'loopline-focus-dim';
 
@@ -189,6 +191,7 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   const completedRepeats = getPartCompletedRepeats(activePart);
   const activePiece = getPartActivePieceNumber(activePart);
   const partDone = isPartCompleted(activePart);
+  const roundStartedInfo = useRoundStartedInfo(activePart.roundStartedAt);
 
   const currentIdx = activePart.rounds.findIndex((r) => r.number === activePart.currentRound);
   const resolvedIdx =
@@ -569,6 +572,17 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
               <span className="focus-progress-text">
                 of {totalRounds} · {progressPct}%
               </span>
+            )}
+            {roundStartedInfo && (
+              <time
+                dateTime={roundStartedInfo.iso}
+                className={`focus-round-time ${roundStartedInfo.isFresh ? 'is-fresh' : ''}`}
+                title={roundStartedInfo.exactTitle}
+                aria-live="off"
+              >
+                <Clock size={13} aria-hidden="true" />
+                <span>{roundStartedInfo.label}</span>
+              </time>
             )}
           </div>
 

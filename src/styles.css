@@ -4977,3 +4977,83 @@ button {
     min-height: 44px;
   }
 }
+
+/* ==================== Round Started Timestamp Pill ==================== */
+
+.round-started-pill,
+.focus-round-time,
+.dock-started-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+}
+
+.round-started-pill {
+  padding: 3px 9px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.round-started-pill.is-fresh {
+  color: var(--project-accent, var(--accent));
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--project-accent, var(--accent)) 32%, transparent);
+}
+
+.focus-round-time {
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--focus-text-muted);
+  background: var(--focus-muted);
+  border: 1px solid var(--focus-border);
+}
+
+.focus-round-time.is-fresh {
+  color: var(--project-accent, var(--accent));
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--project-accent, var(--accent)) 38%, transparent);
+}
+
+.focus-overlay.is-dim .focus-round-time {
+  background: var(--focus-muted);
+  border-color: var(--focus-border);
+  color: var(--focus-text-muted);
+}
+
+.focus-overlay.is-dim .focus-round-time.is-fresh {
+  background: rgba(217, 119, 92, 0.16);
+  border-color: rgba(217, 119, 92, 0.4);
+  color: #e4977f;
+}
+
+.dock-started-pill {
+  padding: 2px 7px;
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: var(--text-muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.dock-started-pill.is-fresh {
+  color: var(--project-accent, var(--accent));
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--project-accent, var(--accent)) 30%, transparent);
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .focus-round-time {
+    padding: 3px 8px;
+    font-size: 0.76rem;
+  }
+}

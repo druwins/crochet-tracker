@@ -78,6 +78,7 @@ export const PartsSheetModal: React.FC<PartsSheetModalProps> = ({
       currentRound: 1,
       stitchCounter: 0,
       completed: false,
+      roundStartedAt: undefined,
       ...(rc > 1 ? { repeatCount: rc, completedRepeats: 0 } : {}),
       rounds: part.rounds.map((r) => ({ ...r, id: createId('rnd') })),
     };

@@ -145,10 +145,12 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
 
   const handleSelectRound = (nextRound: number) => {
     const safe = Math.max(1, nextRound);
+    if (safe === activePart.currentRound) return;
     updateActivePart({
       ...activePart,
       currentRound: safe,
       stitchCounter: 0,
+      roundStartedAt: Date.now(),
     });
   };
 
@@ -291,6 +293,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       ...activePart,
       rounds: nextRounds,
       currentRound: mode === 'replace' ? (nextRounds[0]?.number ?? 1) : activePart.currentRound,
+      ...(mode === 'replace' ? { roundStartedAt: undefined } : {}),
     };
     if (
       detectedRepeatCount &&

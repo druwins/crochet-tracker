@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardPaste,
+  Clock,
   Edit3,
   Info,
   Minus,
@@ -26,6 +27,7 @@ import {
   type RoundStep,
 } from '../types';
 import { findMatchingStitches } from '../data/stitchGuide';
+import { useRoundStartedInfo } from '../lib/roundTime';
 
 interface RoundTrackerViewProps {
   part: ProjectPart;
@@ -69,6 +71,7 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
   const completedRepeats = getPartCompletedRepeats(part);
   const activePiece = getPartActivePieceNumber(part);
   const partDone = isPartCompleted(part);
+  const roundStartedInfo = useRoundStartedInfo(part.roundStartedAt);
   const prevStepSnapshotRef = useRef({
     partId: part.id,
     round: part.currentRound,
@@ -238,6 +241,17 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
             )}
             {currentStep?.stitchCount && (
               <span className="stitch-pill large">{currentStep.stitchCount}</span>
+            )}
+            {roundStartedInfo && (
+              <time
+                dateTime={roundStartedInfo.iso}
+                className={`round-started-pill ${roundStartedInfo.isFresh ? 'is-fresh' : ''}`}
+                title={roundStartedInfo.exactTitle}
+                aria-live="off"
+              >
+                <Clock size={12} aria-hidden="true" />
+                <span>{roundStartedInfo.label}</span>
+              </time>
             )}
           </div>
 

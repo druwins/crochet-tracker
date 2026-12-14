@@ -110,6 +110,7 @@ describe('project part repeat tracking helpers', () => {
     expect(first.updated.completed).toBe(false);
     expect(first.updated.currentRound).toBe(1);
     expect(first.updated.stitchCounter).toBe(0);
+    expect(typeof first.updated.roundStartedAt).toBe('number');
     expect(getPartActivePieceNumber(first.updated)).toBe(2);
 
     const onLastPiece = { ...first.updated, completedRepeats: 5, currentRound: 4 };
@@ -176,6 +177,7 @@ describe('project part repeat tracking helpers', () => {
     expect(res1.updated.completed).toBe(false);
     expect(res1.updated.currentRound).toBe(1);
     expect(res1.updated.stitchCounter).toBe(0);
+    expect(typeof res1.updated.roundStartedAt).toBe('number');
 
     // Multi-piece part on piece #1 of 3 -> 1/3 done, reset to R1 for #2
     const multiMid = makePart({ repeatCount: 3, completedRepeats: 0, currentRound: 4 });
