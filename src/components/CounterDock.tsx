@@ -1,10 +1,17 @@
 import React, { useState } from 'react';
 import { Check, ChevronRight, Clock, Minus, Plus, Repeat2, RotateCcw } from 'lucide-react';
 import {
+  formatRowRepeatRange,
   getPartActivePieceNumber,
   getPartCompletedRepeats,
+  getPartEffectiveTotalRounds,
   getPartRepeatCount,
+  getRoundStepUnit,
   isPartCompleted,
+  isPartInOpenRepeatZone,
+  isPartOnLastRound,
+  isValidRowRepeatRule,
+  resolvePartRoundStep,
   type ProjectPart,
 } from '../types';
 import { useRoundStartedInfo } from '../lib/roundTime';
@@ -53,18 +60,21 @@ export const CounterDock: React.FC<CounterDockProps> = ({
     showInstructionTicker ? part.roundStartedAt : undefined
   );
 
-  const currentStep =
-    part.rounds.find((r) => r.number === part.currentRound) ??
-    (part.currentRound >= 1 && part.currentRound <= part.rounds.length
-      ? part.rounds[part.currentRound - 1]
-      : undefined);
+  const currentStep = resolvePartRoundStep(part, part.currentRound);
+  const validRowRepeat = isValidRowRepeatRule(part.rowRepeat, part.rounds)
+    ? part.rowRepeat
+    : undefined;
+  const effectiveTotal = getPartEffectiveTotalRounds(part);
+  const stepUnit = getRoundStepUnit(currentStep?.label ?? part.rounds[0]?.label);
+  const stepUnitCap = stepUnit === 'row' ? 'Row' : 'Round';
 
-  const lastRoundNumber =
-    part.rounds.length > 0 ? part.rounds[part.rounds.length - 1].number : null;
-  const isOnLastListedRound = lastRoundNumber !== null && part.currentRound === lastRoundNumber;
+  const isOnLastListedRound = isPartOnLastRound(part);
+  const inOpenRepeatZone = isPartInOpenRepeatZone(part);
   const hasMoreRepeatsInPart = repeatCount > 1 && completedRepeats < repeatCount - 1;
   const showFinishSplit =
     isOnLastListedRound && Boolean(onFinishAndNext) && Boolean(onFinishAndRestart);
+  const showOpenRepeatSplit =
+    !showFinishSplit && inOpenRepeatZone && Boolean(onFinishAndNext);
 
   const triggerBurst = (target: 'primary' | 'secondary' = 'primary') => {
     setBurstState((prev) => ({ key: prev.key + 1, target }));
@@ -172,7 +182,7 @@ export const CounterDock: React.FC<CounterDockProps> = ({
       )}
 
       {/* Main thumb controls */}
-      <div className={`dock-controls ${showFinishSplit ? 'has-finish-split' : ''}`}>
+      <div className={`dock-controls ${showFinishSplit || showOpenRepeatSplit ? 'has-finish-split' : ''}`}>
         <button
           type="button"
           className="dock-btn-minus"
@@ -209,14 +219,18 @@ export const CounterDock: React.FC<CounterDockProps> = ({
               <span className="dock-round-caption">
                 {repeatCount > 1
                   ? partDone
-                    ? `DONE ${repeatCount}/${repeatCount} · RND`
-                    : `PIECE ${activePiece}/${repeatCount} · RND`
-                  : 'ROUND'}
+                    ? `DONE ${repeatCount}/${repeatCount} · ${stepUnit === 'row' ? 'ROW' : 'RND'}`
+                    : `PIECE ${activePiece}/${repeatCount} · ${stepUnit === 'row' ? 'ROW' : 'RND'}`
+                  : validRowRepeat
+                    ? `↻ ${formatRowRepeatRange(validRowRepeat, stepUnit).toUpperCase()}`
+                    : stepUnit === 'row'
+                      ? 'ROW'
+                      : 'ROUND'}
               </span>
               <span className="dock-round-value">
                 {part.currentRound}
-                {part.rounds.length > 0 && (
-                  <small className="dock-round-total">/{part.rounds.length}</small>
+                {effectiveTotal !== null && effectiveTotal > 0 && (
+                  <small className="dock-round-total">/{effectiveTotal}</small>
                 )}
               </span>
             </button>
@@ -377,11 +391,56 @@ export const CounterDock: React.FC<CounterDockProps> = ({
               </>
             )}
           </div>
+        ) : showOpenRepeatSplit ? (
+          <div className="dock-finish-split">
+            <button
+              type="button"
+              className="dock-btn-plus"
+              aria-label={`Next ${stepUnit}`}
+              onClick={stepUp}
+            >
+              {burstState.key > 0 && burstState.target === 'primary' && (
+                <>
+                  <span key={`dock-ring-${burstState.key}`} className="round-burst-ring" aria-hidden="true" />
+                  <span key={`dock-stars-${burstState.key}`} className="round-starburst is-compact" aria-hidden="true">
+                    <span className="starburst-ray" style={{ '--ray-angle': '0deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '45deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '90deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '135deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '180deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '225deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '270deg' } as React.CSSProperties} />
+                    <span className="starburst-ray" style={{ '--ray-angle': '315deg' } as React.CSSProperties} />
+                  </span>
+                </>
+              )}
+              <Plus size={20} strokeWidth={2.6} />
+              <span>Next {stepUnitCap}</span>
+            </button>
+            <button
+              type="button"
+              className={`dock-finish-alt-btn ${currentStep?.matchesEndOnRound ? 'is-recommended' : ''}`}
+              aria-label={
+                nextPartName
+                  ? `Finish ${part.name} and move to ${nextPartName}`
+                  : `Finish ${part.name}`
+              }
+              title={
+                nextPartName
+                  ? `Done repeating — move to ${nextPartName}`
+                  : `Mark ${part.name} complete`
+              }
+              onClick={() => handleFinishNext('secondary')}
+            >
+              <Check size={16} strokeWidth={2.6} />
+              <span>{nextPartName ? 'Done →' : 'Done'}</span>
+            </button>
+          </div>
         ) : (
           <button
             type="button"
             className="dock-btn-plus"
-            aria-label="Next round"
+            aria-label={`Next ${stepUnit}`}
             onClick={stepUp}
           >
             {burstState.key > 0 && burstState.target === 'primary' && (
@@ -400,7 +459,7 @@ export const CounterDock: React.FC<CounterDockProps> = ({
               </>
             )}
             <Plus size={22} strokeWidth={2.6} />
-            <span>Next Round</span>
+            <span>Next {stepUnitCap}</span>
           </button>
         )}
       </div>

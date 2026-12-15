@@ -1,18 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
+  areAllProjectPartsCompleted,
   completeCurrentPartPiece,
+  completeProjectRun,
   findNextIncompletePart,
   finishAndRestartPartPiece,
+  formatRowRepeatRange,
   formatSuppliesSummary,
   getPartActivePieceNumber,
   getPartCompletedRepeats,
+  getPartEffectiveTotalRounds,
   getPartOverallProgressPct,
   getPartRepeatCount,
   getProjectHooks,
+  getProjectTimesMade,
   getProjectYarns,
   getRoundStepUnit,
+  hasAnyProjectProgress,
   isPartCompleted,
+  isPartInOpenRepeatZone,
+  isPartOnLastRound,
+  isProjectInactive,
+  parseFoundationChainInfo,
   parseStitchCountDisplay,
+  resetProjectProgress,
+  resolvePartRoundStep,
+  restartProjectRun,
   setPartCompletedRepeats,
   togglePartCompleted,
   updatePartRepeatCount,
@@ -275,5 +288,178 @@ describe('stitch count display helpers', () => {
     expect(getRoundStepUnit('Rnd 3')).toBe('round');
     expect(getRoundStepUnit('R4')).toBe('round');
     expect(getRoundStepUnit(undefined)).toBe('round');
+  });
+});
+
+describe('row repeat cycle and foundation chain helpers', () => {
+  const rowPart: ProjectPart = {
+    id: 'dishrag',
+    name: 'Dishrag',
+    currentRound: 1,
+    stitchCounter: 0,
+    completed: false,
+    rounds: [
+      { id: 'r1', number: 1, label: 'Row 1', instruction: 'sc across', stitchCount: '27' },
+      { id: 'r2', number: 2, label: 'Row 2', instruction: 'dc & sc ridge', stitchCount: '27' },
+      { id: 'r3', number: 3, label: 'Row 3', instruction: 'ch 1, sk 1, sc', stitchCount: '27' },
+    ],
+    rowRepeat: {
+      startRound: 2,
+      endRound: 3,
+      endOnRound: 3,
+      note: 'Until 8" tall',
+    },
+  };
+
+  it('resolves virtual repeated rows cyclically for open-ended row repeats', () => {
+    expect(getPartEffectiveTotalRounds(rowPart)).toBeNull();
+    expect(isPartOnLastRound({ ...rowPart, currentRound: 3 })).toBe(false);
+    expect(isPartInOpenRepeatZone({ ...rowPart, currentRound: 2 })).toBe(false);
+    expect(isPartInOpenRepeatZone({ ...rowPart, currentRound: 3 })).toBe(true);
+    expect(formatRowRepeatRange({ startRound: 2, endRound: 3 }, 'row')).toBe('Rows 2–3');
+
+    const row4 = resolvePartRoundStep(rowPart, 4);
+    expect(row4).toMatchObject({
+      number: 4,
+      label: 'Row 4',
+      instruction: 'dc & sc ridge',
+      isRepeatVirtual: true,
+      repeatSourceLabel: 'Row 2',
+      repeatSourceNumber: 2,
+      repeatCycle: 2,
+      matchesEndOnRound: false,
+    });
+
+    const row5 = resolvePartRoundStep(rowPart, 5);
+    expect(row5).toMatchObject({
+      number: 5,
+      label: 'Row 5',
+      instruction: 'ch 1, sk 1, sc',
+      isRepeatVirtual: true,
+      repeatSourceLabel: 'Row 3',
+      repeatSourceNumber: 3,
+      repeatCycle: 2,
+      matchesEndOnRound: true,
+    });
+  });
+
+  it('respects targetEndRound for bounded row repeat cycles', () => {
+    const bounded: ProjectPart = {
+      ...rowPart,
+      currentRound: 7,
+      rowRepeat: { startRound: 2, endRound: 3, targetEndRound: 7 },
+    };
+
+    expect(getPartEffectiveTotalRounds(bounded)).toBe(7);
+    expect(isPartOnLastRound(bounded)).toBe(true);
+    expect(isPartInOpenRepeatZone(bounded)).toBe(false);
+    expect(resolvePartRoundStep(bounded, 7)?.repeatSourceLabel).toBe('Row 3');
+    expect(resolvePartRoundStep(bounded, 8)).toBeUndefined();
+    expect(getPartOverallProgressPct({ ...bounded, currentRound: 4 })).toBe(57);
+  });
+
+  it('detects foundation chain notes and extracts chain counts cleanly', () => {
+    expect(parseFoundationChainInfo('Foundation: Chain 28 (or any even number).')).toEqual({
+      isFoundation: true,
+      chainCount: '28 ch',
+      displayText: 'Chain 28 (or any even number).',
+    });
+
+    expect(
+      parseFoundationChainInfo('Start with pink yarn. Make a foundation chain of 7 ch.')
+    ).toEqual({
+      isFoundation: true,
+      chainCount: '7 ch',
+      displayText: 'Start with pink yarn. Make a foundation chain of 7 ch.',
+    });
+
+    expect(parseFoundationChainInfo('Fsc 20')).toEqual({
+      isFoundation: true,
+      chainCount: '20 fsc',
+      displayText: 'Fsc 20',
+    });
+
+    expect(parseFoundationChainInfo('With ivory:')).toBeNull();
+    expect(parseFoundationChainInfo('Stuff firmly before closing.')).toBeNull();
+  });
+});
+
+describe('project completion, timesMade, and inactive lifecycle helpers', () => {
+  it('completes a project run by incrementing timesMade, clearing progress, and marking inactive', () => {
+    const project = makeBaseProject({
+      activePartId: 'p2',
+      parts: [
+        makePart({
+          id: 'p1',
+          name: 'Body',
+          currentRound: 4,
+          stitchCounter: 12,
+          completed: true,
+        }),
+        makePart({
+          id: 'p2',
+          name: 'Arms',
+          currentRound: 3,
+          stitchCounter: 5,
+          repeatCount: 2,
+          completedRepeats: 2,
+          completed: true,
+        }),
+      ],
+    });
+
+    expect(getProjectTimesMade(project)).toBe(0);
+    expect(isProjectInactive(project)).toBe(false);
+    expect(areAllProjectPartsCompleted(project)).toBe(true);
+    expect(hasAnyProjectProgress(project)).toBe(true);
+
+    const finished = completeProjectRun(project, {
+      incrementTimesMade: true,
+      clearProgress: true,
+      markInactive: true,
+    });
+
+    expect(getProjectTimesMade(finished)).toBe(1);
+    expect(isProjectInactive(finished)).toBe(true);
+    expect(typeof finished.lastMadeAt).toBe('number');
+    expect(finished.activePartId).toBe('p1');
+    expect(hasAnyProjectProgress(finished)).toBe(false);
+    expect(finished.parts[0]).toMatchObject({
+      currentRound: 1,
+      stitchCounter: 0,
+      completed: false,
+    });
+    expect(finished.parts[1]).toMatchObject({
+      currentRound: 1,
+      stitchCounter: 0,
+      completed: false,
+      repeatCount: 2,
+      completedRepeats: 0,
+    });
+
+    // Restarting brings it back to Active while preserving timesMade & rounds
+    const restarted = restartProjectRun(finished);
+    expect(isProjectInactive(restarted)).toBe(false);
+    expect(getProjectTimesMade(restarted)).toBe(1);
+    expect(restarted.parts[0].rounds).toHaveLength(4);
+  });
+
+  it('restarts an inactive completed project with cleared progress while keeping in-progress state if paused mid-way', () => {
+    const pausedMidway = makeBaseProject({
+      inactive: true,
+      timesMade: 2,
+      activePartId: 'p1',
+      parts: [makePart({ id: 'p1', currentRound: 3, stitchCounter: 4, completed: false })],
+    });
+
+    const resumed = restartProjectRun(pausedMidway);
+    expect(isProjectInactive(resumed)).toBe(false);
+    expect(resumed.parts[0].currentRound).toBe(3);
+    expect(resumed.parts[0].stitchCounter).toBe(4);
+
+    const resetExplicit = resetProjectProgress(resumed);
+    expect(resetExplicit.parts[0].currentRound).toBe(1);
+    expect(resetExplicit.parts[0].stitchCounter).toBe(0);
+    expect(getProjectTimesMade(resetExplicit)).toBe(2);
   });
 });

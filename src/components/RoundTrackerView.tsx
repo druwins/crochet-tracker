@@ -6,8 +6,10 @@ import {
   Clock,
   Edit3,
   Info,
+  Link2,
   Minus,
   Plus,
+  RefreshCw,
   Repeat2,
   Sparkles,
   Trash2,
@@ -16,15 +18,22 @@ import {
   MAX_PART_REPEATS,
   completeCurrentPartPiece,
   createId,
+  formatRowRepeatRange,
   getPartActivePieceNumber,
   getPartCompletedRepeats,
+  getPartEffectiveTotalRounds,
   getPartRepeatCount,
+  getRoundStepUnit,
   isPartCompleted,
+  isValidRowRepeatRule,
+  parseFoundationChainInfo,
+  resolvePartRoundStep,
   setPartCompletedRepeats,
   togglePartCompleted,
   updatePartRepeatCount,
   type ProjectPart,
   type RoundStep,
+  type RowRepeatRule,
 } from '../types';
 import { findMatchingStitches } from '../data/stitchGuide';
 import { useRoundStartedInfo } from '../lib/roundTime';
@@ -65,6 +74,13 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
   const [newStitchCount, setNewStitchCount] = useState('');
   const [editingRepeat, setEditingRepeat] = useState(false);
   const [draftRepeat, setDraftRepeat] = useState('2');
+  const [editingRowLoop, setEditingRowLoop] = useState(false);
+  const [draftLoopStart, setDraftLoopStart] = useState('2');
+  const [draftLoopEnd, setDraftLoopEnd] = useState('3');
+  const [draftLoopMode, setDraftLoopMode] = useState<'open' | 'target'>('open');
+  const [draftLoopTarget, setDraftLoopTarget] = useState('');
+  const [draftLoopEndOn, setDraftLoopEndOn] = useState('');
+  const [draftLoopNote, setDraftLoopNote] = useState('');
   const [stepAnim, setStepAnim] = useState<{ key: number; dir: 'next' | 'prev' } | null>(null);
 
   const repeatCount = getPartRepeatCount(part);
@@ -72,34 +88,41 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
   const activePiece = getPartActivePieceNumber(part);
   const partDone = isPartCompleted(part);
   const roundStartedInfo = useRoundStartedInfo(part.roundStartedAt);
+  const validRowRepeat = isValidRowRepeatRule(part.rowRepeat, part.rounds)
+    ? part.rowRepeat
+    : undefined;
   const prevStepSnapshotRef = useRef({
     partId: part.id,
     round: part.currentRound,
     completedRepeats,
   });
 
-  // Find current, previous, and next round entries (matching by number or 1-based index)
-  const currentIdx = part.rounds.findIndex((r) => r.number === part.currentRound);
-  const resolvedIdx =
-    currentIdx >= 0
-      ? currentIdx
-      : part.currentRound >= 1 && part.currentRound <= part.rounds.length
-        ? part.currentRound - 1
-        : -1;
-
-  const currentStep = resolvedIdx >= 0 ? part.rounds[resolvedIdx] : undefined;
+  // Resolve current, previous, and next round entries (including virtual repeated rows)
+  const currentStep = resolvePartRoundStep(part, part.currentRound);
   const matchedStitches = currentStep ? findMatchingStitches(currentStep.instruction) : [];
-  const prevStep = resolvedIdx > 0 ? part.rounds[resolvedIdx - 1] : undefined;
-  const nextStep =
-    resolvedIdx >= 0 && resolvedIdx < part.rounds.length - 1
-      ? part.rounds[resolvedIdx + 1]
+  const stepUnit = getRoundStepUnit(currentStep?.label ?? part.rounds[0]?.label);
+  const stepUnitCap = stepUnit === 'row' ? 'Row' : 'Round';
+  const stepUnitPluralCap = stepUnit === 'row' ? 'Rows' : 'Rounds';
+
+  const currentIdx = part.rounds.findIndex((r) => r.number === part.currentRound);
+  const prevStep =
+    part.currentRound > 1
+      ? resolvePartRoundStep(part, part.currentRound - 1) ??
+        (currentIdx > 0 ? part.rounds[currentIdx - 1] : undefined)
       : undefined;
+  const nextStep =
+    resolvePartRoundStep(part, part.currentRound + 1) ??
+    (currentIdx >= 0 && currentIdx < part.rounds.length - 1
+      ? part.rounds[currentIdx + 1]
+      : undefined);
 
   const totalRounds = part.rounds.length;
+  const effectiveTotal = getPartEffectiveTotalRounds(part);
   const progressPct =
-    totalRounds > 0
-      ? Math.min(100, Math.round((Math.min(part.currentRound, totalRounds) / totalRounds) * 100))
+    effectiveTotal !== null && effectiveTotal > 0
+      ? Math.min(100, Math.round((Math.min(part.currentRound, effectiveTotal) / effectiveTotal) * 100))
       : 0;
+  const currentFoundation = parseFoundationChainInfo(currentStep?.beforeNote);
 
   useEffect(() => {
     activeRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -107,6 +130,7 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
 
   useEffect(() => {
     setEditingRepeat(false);
+    setEditingRowLoop(false);
   }, [part.id]);
 
   useEffect(() => {
@@ -130,6 +154,73 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
   const openRepeatEditor = () => {
     setDraftRepeat(String(repeatCount > 1 ? repeatCount : 2));
     setEditingRepeat((v) => !v);
+    setEditingRowLoop(false);
+  };
+
+  const openRowLoopEditor = () => {
+    if (validRowRepeat) {
+      setDraftLoopStart(String(validRowRepeat.startRound));
+      setDraftLoopEnd(String(validRowRepeat.endRound));
+      setDraftLoopMode(validRowRepeat.targetEndRound !== undefined ? 'target' : 'open');
+      setDraftLoopTarget(
+        validRowRepeat.targetEndRound !== undefined ? String(validRowRepeat.targetEndRound) : ''
+      );
+      setDraftLoopEndOn(
+        validRowRepeat.endOnRound !== undefined ? String(validRowRepeat.endOnRound) : ''
+      );
+      setDraftLoopNote(validRowRepeat.note || '');
+    } else {
+      const nums = part.rounds.map((r) => r.number);
+      const defaultStart = nums.length >= 2 ? nums[Math.min(1, nums.length - 1)] : (nums[0] ?? 1);
+      const defaultEnd = nums[nums.length - 1] ?? defaultStart;
+      setDraftLoopStart(String(defaultStart));
+      setDraftLoopEnd(String(defaultEnd));
+      setDraftLoopMode('open');
+      setDraftLoopTarget('');
+      setDraftLoopEndOn('');
+      setDraftLoopNote('');
+    }
+    setEditingRowLoop((v) => !v);
+    setEditingRepeat(false);
+  };
+
+  const handleSaveRowLoop = (e: React.FormEvent) => {
+    e.preventDefault();
+    const start = parseInt(draftLoopStart, 10);
+    const end = parseInt(draftLoopEnd, 10);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 1 || end < start) return;
+
+    const targetParsed =
+      draftLoopMode === 'target' ? parseInt(draftLoopTarget, 10) : Number.NaN;
+    const targetEndRound =
+      Number.isFinite(targetParsed) && targetParsed > end ? targetParsed : undefined;
+
+    const endOnParsed = parseInt(draftLoopEndOn, 10);
+    const endOnRound =
+      Number.isFinite(endOnParsed) && endOnParsed >= start && endOnParsed <= end
+        ? endOnParsed
+        : undefined;
+
+    const nextRule: RowRepeatRule = {
+      startRound: start,
+      endRound: end,
+      ...(targetEndRound !== undefined ? { targetEndRound } : {}),
+      ...(endOnRound !== undefined ? { endOnRound } : {}),
+      ...(draftLoopNote.trim() ? { note: draftLoopNote.trim() } : {}),
+    };
+
+    if (!isValidRowRepeatRule(nextRule, part.rounds)) return;
+    onUpdatePart({
+      ...part,
+      rowRepeat: nextRule,
+    });
+    setEditingRowLoop(false);
+  };
+
+  const handleClearRowLoop = () => {
+    const { rowRepeat: _removed, ...rest } = part;
+    onUpdatePart(rest);
+    setEditingRowLoop(false);
   };
 
   const applyRepeatTarget = (target: number) => {
@@ -232,12 +323,27 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
               key={stepAnim ? `spot-pill-${stepAnim.key}` : 'spot-pill-init'}
               className={`round-pill ${stepAnim ? 'is-pulsing' : ''}`}
             >
-              {currentStep ? currentStep.label : `Round ${part.currentRound}`}
+              {currentStep ? currentStep.label : `${stepUnitCap} ${part.currentRound}`}
             </span>
-            {totalRounds > 0 && (
+            {effectiveTotal !== null && effectiveTotal > 0 ? (
               <span className="round-of-total">
-                of {totalRounds} ({progressPct}%)
+                of {effectiveTotal} ({progressPct}%)
               </span>
+            ) : validRowRepeat ? (
+              <span className="round-of-total">Repeating</span>
+            ) : null}
+            {currentStep?.isRepeatVirtual && currentStep.repeatSourceLabel && (
+              <span
+                className="repeat-source-pill"
+                title={`Following ${currentStep.repeatSourceLabel} (cycle #${currentStep.repeatCycle})`}
+              >
+                <RefreshCw size={11} aria-hidden="true" />
+                Like {currentStep.repeatSourceLabel}
+                {currentStep.repeatCycle ? ` · #${currentStep.repeatCycle}` : ''}
+              </span>
+            )}
+            {currentStep?.isRepeatVirtual && currentStep.matchesEndOnRound && (
+              <span className="repeat-stop-pill">Good stopping {stepUnit}</span>
             )}
             {currentStep?.stitchCount && (
               <span className="stitch-pill large">{currentStep.stitchCount}</span>
@@ -435,22 +541,63 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
           </div>
         )}
 
+        {/* Repeating Row/Round Cycle Banner */}
+        {validRowRepeat && (
+          <div className="row-loop-bar">
+            <div className="row-loop-top">
+              <div className="row-loop-title">
+                <RefreshCw size={13} className="accent-icon" aria-hidden="true" />
+                <span>
+                  Repeats <strong>{formatRowRepeatRange(validRowRepeat, stepUnit)}</strong>
+                  {validRowRepeat.targetEndRound !== undefined
+                    ? ` → ${stepUnitCap} ${validRowRepeat.targetEndRound}`
+                    : ' · until desired size'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn-link-inline"
+                onClick={openRowLoopEditor}
+              >
+                {editingRowLoop ? 'Close' : 'Edit'}
+              </button>
+            </div>
+            {validRowRepeat.note && <p className="row-loop-note">{validRowRepeat.note}</p>}
+          </div>
+        )}
+
         <div
           key={stepAnim ? `${part.id}-${stepAnim.key}` : part.id}
           className={`spotlight-step-stage ${stepAnim ? `is-anim-${stepAnim.dir}` : ''}`}
         >
           {currentStep ? (
             <div className="spotlight-body">
-              {currentStep.beforeNote && (
-                <div className="spotlight-callout is-before">
-                  <span className="spotlight-callout-label">
-                    <Info size={13} />
-                    Before {currentStep.label}
-                  </span>
-                  <p className="spotlight-callout-text">{currentStep.beforeNote}</p>
-                </div>
-              )}
-              {!currentStep.beforeNote && prevStep?.afterNote && (
+              {currentStep.beforeNote &&
+                (currentFoundation ? (
+                  <div className="spotlight-callout is-before is-foundation">
+                    <div className="spotlight-foundation-head">
+                      <span className="spotlight-callout-label is-foundation">
+                        <Link2 size={14} aria-hidden="true" />
+                        Foundation Chain
+                      </span>
+                      {currentFoundation.chainCount && (
+                        <span className="foundation-count-pill">
+                          {currentFoundation.chainCount}
+                        </span>
+                      )}
+                    </div>
+                    <p className="spotlight-callout-text">{currentFoundation.displayText}</p>
+                  </div>
+                ) : (
+                  <div className="spotlight-callout is-before">
+                    <span className="spotlight-callout-label">
+                      <Info size={13} />
+                      Before {currentStep.label}
+                    </span>
+                    <p className="spotlight-callout-text">{currentStep.beforeNote}</p>
+                  </div>
+                ))}
+              {!currentStep.beforeNote && prevStep?.afterNote && !currentStep.isRepeatVirtual && (
                 <div className="spotlight-callout is-reminder">
                   <span className="spotlight-callout-label">
                     <Info size={13} />
@@ -520,7 +667,7 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
           )}
         </div>
 
-        {totalRounds > 0 && (
+        {effectiveTotal !== null && effectiveTotal > 0 && (
           <div className="spotlight-progress-track" aria-hidden="true">
             <div className="spotlight-progress-fill" style={{ width: `${progressPct}%` }} />
           </div>
@@ -556,9 +703,21 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
       {/* Round Checklist Header */}
       <div className="section-bar">
         <h3>
-          {part.name} Rounds {totalRounds > 0 ? `(${totalRounds})` : ''}
+          {part.name} {stepUnitPluralCap} {totalRounds > 0 ? `(${totalRounds})` : ''}
         </h3>
         <div className="inline-btns">
+          {totalRounds > 0 && (
+            <button
+              type="button"
+              className={`btn btn-ghost btn-sm ${editingRowLoop || validRowRepeat ? 'is-active' : ''}`}
+              title="Repeat a range of rows or rounds (e.g. repeat Rows 2–3 until desired size)"
+              aria-expanded={editingRowLoop}
+              onClick={openRowLoopEditor}
+            >
+              <RefreshCw size={14} />
+              {validRowRepeat ? formatRowRepeatRange(validRowRepeat, stepUnit) : `${stepUnitCap} Loop`}
+            </button>
+          )}
           {repeatCount === 1 && (
             <button
               type="button"
@@ -568,7 +727,7 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
               onClick={openRepeatEditor}
             >
               <Repeat2 size={15} />
-              Repeat
+              Pieces
             </button>
           )}
           <button
@@ -589,6 +748,140 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Inline row/round repeat cycle configurator */}
+      {editingRowLoop && totalRounds > 0 && (
+        <form className="inline-round-form row-loop-form" onSubmit={handleSaveRowLoop}>
+          <span className="repeat-editor-label">
+            Repeat a cycle of {stepUnit === 'row' ? 'rows' : 'rounds'} in &ldquo;{part.name}&rdquo;
+          </span>
+          <div className="two-col-fields">
+            <label className="field-label">
+              <span>From {stepUnitCap}</span>
+              <select
+                className="text-input"
+                value={draftLoopStart}
+                onChange={(e) => {
+                  setDraftLoopStart(e.target.value);
+                  const nextStart = parseInt(e.target.value, 10);
+                  const currEnd = parseInt(draftLoopEnd, 10);
+                  if (Number.isFinite(nextStart) && Number.isFinite(currEnd) && currEnd < nextStart) {
+                    setDraftLoopEnd(String(nextStart));
+                  }
+                }}
+              >
+                {part.rounds.map((r) => (
+                  <option key={r.id} value={r.number}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field-label">
+              <span>Through {stepUnitCap}</span>
+              <select
+                className="text-input"
+                value={draftLoopEnd}
+                onChange={(e) => setDraftLoopEnd(e.target.value)}
+              >
+                {part.rounds
+                  .filter((r) => r.number >= (parseInt(draftLoopStart, 10) || 1))
+                  .map((r) => (
+                    <option key={r.id} value={r.number}>
+                      {r.label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="segmented-inline">
+            <button
+              type="button"
+              className={draftLoopMode === 'open' ? 'is-active' : ''}
+              onClick={() => setDraftLoopMode('open')}
+            >
+              Until desired size
+            </button>
+            <button
+              type="button"
+              className={draftLoopMode === 'target' ? 'is-active' : ''}
+              onClick={() => setDraftLoopMode('target')}
+            >
+              Stop at specific {stepUnit}
+            </button>
+          </div>
+
+          <div className="two-col-fields">
+            {draftLoopMode === 'target' && (
+              <label className="field-label">
+                <span>Final {stepUnitCap} #</span>
+                <input
+                  type="number"
+                  min={(parseInt(draftLoopEnd, 10) || 1) + 1}
+                  max={999}
+                  className="text-input"
+                  placeholder="e.g. 25"
+                  value={draftLoopTarget}
+                  onChange={(e) => setDraftLoopTarget(e.target.value)}
+                />
+              </label>
+            )}
+            <label className="field-label">
+              <span>End after (optional)</span>
+              <select
+                className="text-input"
+                value={draftLoopEndOn}
+                onChange={(e) => setDraftLoopEndOn(e.target.value)}
+              >
+                <option value="">Any {stepUnit}</option>
+                {part.rounds
+                  .filter(
+                    (r) =>
+                      r.number >= (parseInt(draftLoopStart, 10) || 1) &&
+                      r.number <= (parseInt(draftLoopEnd, 10) || 999)
+                  )
+                  .map((r) => (
+                    <option key={r.id} value={r.number}>
+                      {r.label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+
+          <input
+            type="text"
+            className="text-input"
+            placeholder='Optional reminder (e.g. until 8" tall, about 24–28 rows)'
+            value={draftLoopNote}
+            onChange={(e) => setDraftLoopNote(e.target.value)}
+          />
+
+          <div className="inline-round-form-row">
+            {validRowRepeat && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm danger-text"
+                onClick={handleClearRowLoop}
+              >
+                Remove Loop
+              </button>
+            )}
+            <span style={{ flex: 1 }} />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setEditingRowLoop(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary btn-sm">
+              Save Loop
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Inline repeat-count picker when converting a single part into a multi-piece section */}
       {repeatCount === 1 && editingRepeat && (
@@ -667,12 +960,26 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
       {part.rounds.length > 0 && (
         <div className="rounds-checklist">
           {part.rounds.map((step, idx) => {
-            const isCurrent = step.number === part.currentRound;
-            const isPast = step.number < part.currentRound || part.completed;
+            const isExactCurrent = step.number === part.currentRound;
+            const isRepeatMatchCurrent = Boolean(
+              currentStep?.isRepeatVirtual && currentStep.repeatSourceNumber === step.number
+            );
+            const isCurrent = isExactCurrent || isRepeatMatchCurrent;
+            const isInLoop = Boolean(
+              validRowRepeat &&
+                step.number >= validRowRepeat.startRound &&
+                step.number <= validRowRepeat.endRound
+            );
+            const isPast =
+              part.completed ||
+              (!isCurrent &&
+                step.number < part.currentRound &&
+                !(isInLoop && currentStep?.isRepeatVirtual));
             const isEditing = editingRoundId === step.id;
             const nextIsCurrent = part.rounds[idx + 1]?.number === part.currentRound;
-            const afterNoteIsActive = isCurrent || nextIsCurrent;
+            const afterNoteIsActive = isExactCurrent || nextIsCurrent;
             const afterNoteIsPast = part.completed || (isPast && !afterNoteIsActive);
+            const stepFoundation = parseFoundationChainInfo(step.beforeNote);
 
             if (isEditing) {
               return (
@@ -733,15 +1040,31 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
               <React.Fragment key={step.id}>
                 {step.beforeNote && (
                   <div
-                    className={`between-round-note ${isCurrent ? 'is-active' : ''} ${isPast && !isCurrent ? 'is-past' : ''}`}
+                    className={`between-round-note ${stepFoundation ? 'is-foundation' : ''} ${isExactCurrent ? 'is-active' : ''} ${isPast && !isExactCurrent ? 'is-past' : ''}`}
                     style={
-                      isCurrent
+                      isExactCurrent || stepFoundation
                         ? ({ '--project-accent': accentColor } as React.CSSProperties)
                         : undefined
                     }
                   >
-                    <Info size={14} className="between-round-note-icon" aria-hidden="true" />
-                    <span className="between-round-note-body">{step.beforeNote}</span>
+                    {stepFoundation ? (
+                      <Link2 size={15} className="between-round-note-icon is-foundation" aria-hidden="true" />
+                    ) : (
+                      <Info size={14} className="between-round-note-icon" aria-hidden="true" />
+                    )}
+                    <div className="between-round-note-body">
+                      {stepFoundation && (
+                        <div className="foundation-inline-head">
+                          <span className="foundation-inline-tag">Foundation Chain</span>
+                          {stepFoundation.chainCount && (
+                            <span className="foundation-count-pill compact">
+                              {stepFoundation.chainCount}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <span>{stepFoundation ? stepFoundation.displayText : step.beforeNote}</span>
+                    </div>
                     <button
                       type="button"
                       className="icon-btn subtle"
@@ -755,9 +1078,9 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
 
                 <div
                   ref={isCurrent ? activeRowRef : null}
-                  className={`round-row ${isCurrent ? 'is-current' : ''} ${isPast ? 'is-past' : ''}`}
+                  className={`round-row ${isCurrent ? 'is-current' : ''} ${isPast ? 'is-past' : ''} ${isInLoop ? 'is-in-loop' : ''}`}
                   style={
-                    isCurrent
+                    isCurrent || isInLoop
                       ? ({ '--project-accent': accentColor } as React.CSSProperties)
                       : undefined
                   }
@@ -770,7 +1093,17 @@ export const RoundTrackerView: React.FC<RoundTrackerViewProps> = ({
                     <span className="round-status-dot" aria-hidden="true">
                       {isPast && !isCurrent ? <Check size={13} strokeWidth={3} /> : null}
                     </span>
-                    <span className="round-label-col">{step.label}</span>
+                    <span className="round-label-col">
+                      {step.label}
+                      {isRepeatMatchCurrent && currentStep && (
+                        <span className="round-loop-active-badge">Now {currentStep.label}</span>
+                      )}
+                      {isInLoop && !isRepeatMatchCurrent && (
+                        <span className="round-loop-tag" title="Part of repeating cycle">
+                          <RefreshCw size={10} aria-hidden="true" />
+                        </span>
+                      )}
+                    </span>
                     <span className="round-instruction-col">{step.instruction}</span>
                     {step.stitchCount && <span className="stitch-pill">{step.stitchCount}</span>}
                   </button>

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   cleanDocumentTitle,
   createId,
+  isProjectInactive,
+  restartProjectRun,
   type CrochetProject,
   type LibraryDocument,
   type PatternBookmark,
@@ -239,6 +241,8 @@ export const App: React.FC = () => {
         hookSize: undefined,
         yarnInfo: undefined,
         notes: values.notes || undefined,
+        timesMade: values.timesMade,
+        inactive: values.inactive ? true : undefined,
         accentColor: values.accentColor,
         pattern: meta,
         patternPosition: nextPosition,
@@ -261,6 +265,7 @@ export const App: React.FC = () => {
         ...(sec.repeatCount && sec.repeatCount > 1
           ? { repeatCount: sec.repeatCount, completedRepeats: 0 }
           : {}),
+        ...(sec.rowRepeat ? { rowRepeat: sec.rowRepeat } : {}),
       }));
     } else {
       parts = values.partSpecs.map((spec) => ({
@@ -283,6 +288,9 @@ export const App: React.FC = () => {
       hooks: values.hooks,
       yarns: values.yarns,
       notes: values.notes || undefined,
+      ...(values.abbreviations && values.abbreviations.length > 0
+        ? { abbreviations: values.abbreviations }
+        : {}),
       accentColor: values.accentColor,
       pattern: meta,
       patternPosition: buildInitialPosition(meta),
@@ -375,6 +383,17 @@ export const App: React.FC = () => {
           onChangeTab={setHomeTab}
           onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           onOpenProject={(id) => setActiveProjectId(id)}
+          onRestartProject={(proj) => {
+            const restarted = restartProjectRun(proj);
+            handleUpdateProject(restarted);
+            setActiveProjectId(restarted.id);
+          }}
+          onToggleProjectInactive={(proj) => {
+            handleUpdateProject({
+              ...proj,
+              inactive: !isProjectInactive(proj),
+            });
+          }}
           onOpenLibraryDoc={(docId) => setActiveLibraryDocId(docId)}
           onAddLibraryFile={handleAddLibraryFile}
           onCreateProject={() => {

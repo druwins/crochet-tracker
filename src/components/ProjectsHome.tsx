@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
+  Archive,
+  Award,
   BookMarked,
   BookOpen,
   CheckCircle2,
@@ -9,6 +11,7 @@ import {
   Layers,
   Loader2,
   Moon,
+  Play,
   Plus,
   Sparkles,
   Sun,
@@ -17,9 +20,14 @@ import {
   formatFileSize,
   formatSuppliesSummary,
   getPartActivePieceNumber,
+  getPartEffectiveTotalRounds,
   getPartOverallProgressPct,
   getPartRepeatCount,
+  getProjectTimesMade,
+  getRoundStepUnit,
   isPartCompleted,
+  isProjectInactive,
+  isValidRowRepeatRule,
   type CrochetProject,
   type LibraryDocument,
   type ThemePreference,
@@ -36,6 +44,7 @@ function getCopyrightYearRange(): string {
 }
 
 export type HomeTab = 'projects' | 'library';
+export type ProjectStatusFilter = 'active' | 'inactive' | 'all';
 
 interface ProjectsHomeProps {
   projects: CrochetProject[];
@@ -45,6 +54,8 @@ interface ProjectsHomeProps {
   onChangeTab: (tab: HomeTab) => void;
   onToggleTheme: () => void;
   onOpenProject: (projectId: string) => void;
+  onRestartProject: (project: CrochetProject) => void;
+  onToggleProjectInactive: (project: CrochetProject) => void;
   onOpenLibraryDoc: (docId: string) => void;
   onAddLibraryFile: (file: File) => Promise<void>;
   onCreateProject: () => void;
@@ -72,6 +83,8 @@ export const ProjectsHome: React.FC<ProjectsHomeProps> = ({
   onChangeTab,
   onToggleTheme,
   onOpenProject,
+  onRestartProject,
+  onToggleProjectInactive,
   onOpenLibraryDoc,
   onAddLibraryFile,
   onCreateProject,
@@ -81,7 +94,17 @@ export const ProjectsHome: React.FC<ProjectsHomeProps> = ({
   const libraryUploadRef = useRef<HTMLInputElement | null>(null);
   const [uploadingBook, setUploadingBook] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>('active');
   const copyrightYearRange = getCopyrightYearRange();
+
+  const activeProjects = projects.filter((p) => !isProjectInactive(p));
+  const inactiveProjects = projects.filter((p) => isProjectInactive(p));
+  const visibleProjects =
+    statusFilter === 'active'
+      ? activeProjects
+      : statusFilter === 'inactive'
+        ? inactiveProjects
+        : projects;
 
   const handleLibraryFileChange = async (file: File | undefined) => {
     if (!file) return;
@@ -199,112 +222,249 @@ export const ProjectsHome: React.FC<ProjectsHomeProps> = ({
           ) : (
             <>
               <div className="home-section-head">
-                <h2>Active Projects</h2>
+                <div className="home-filter-group" role="tablist" aria-label="Filter projects by status">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={statusFilter === 'active'}
+                    className={`home-filter-pill ${statusFilter === 'active' ? 'is-active' : ''}`}
+                    onClick={() => setStatusFilter('active')}
+                  >
+                    Active ({activeProjects.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={statusFilter === 'inactive'}
+                    className={`home-filter-pill ${statusFilter === 'inactive' ? 'is-active' : ''}`}
+                    onClick={() => setStatusFilter('inactive')}
+                  >
+                    Inactive ({inactiveProjects.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={statusFilter === 'all'}
+                    className={`home-filter-pill ${statusFilter === 'all' ? 'is-active' : ''}`}
+                    onClick={() => setStatusFilter('all')}
+                  >
+                    All ({projects.length})
+                  </button>
+                </div>
                 <button type="button" className="btn btn-primary btn-sm" onClick={onCreateProject}>
                   <Plus size={16} />
                   New Project
                 </button>
               </div>
 
-              <div className="project-grid">
-                {projects.map((project) => {
-                  const activePart =
-                    project.parts.find((p) => p.id === project.activePartId) ?? project.parts[0];
-                  const doneParts = project.parts.filter((p) => isPartCompleted(p)).length;
-                  const totalRounds = activePart?.rounds.length ?? 0;
-                  const repeatCount = activePart ? getPartRepeatCount(activePart) : 1;
-                  const activePiece = activePart ? getPartActivePieceNumber(activePart) : 1;
-                  const activeDone = activePart ? isPartCompleted(activePart) : false;
-                  const pct = activePart ? getPartOverallProgressPct(activePart) : null;
+              {visibleProjects.length === 0 ? (
+                <section className="home-filter-empty">
+                  {statusFilter === 'active' ? (
+                    <>
+                      <h3>No active projects right now</h3>
+                      <p className="muted-note">
+                        All {inactiveProjects.length}{' '}
+                        {inactiveProjects.length === 1 ? 'project is' : 'projects are'} currently
+                        marked Inactive. Restart one anytime or start something new.
+                      </p>
+                      <div className="home-filter-empty-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setStatusFilter('inactive')}
+                        >
+                          <Archive size={15} />
+                          View Inactive ({inactiveProjects.length})
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={onCreateProject}
+                        >
+                          <Plus size={15} />
+                          New Project
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <h3>No inactive projects</h3>
+                      <p className="muted-note">
+                        When you finish or pause a project, mark it Inactive to keep your Active
+                        list tidy while saving it for future restarts.
+                      </p>
+                    </>
+                  )}
+                </section>
+              ) : (
+                <div className="project-grid">
+                  {visibleProjects.map((project) => {
+                    const activePart =
+                      project.parts.find((p) => p.id === project.activePartId) ?? project.parts[0];
+                    const doneParts = project.parts.filter((p) => isPartCompleted(p)).length;
+                    const effectiveTotal = activePart
+                      ? getPartEffectiveTotalRounds(activePart)
+                      : 0;
+                    const hasRowLoop = activePart
+                      ? isValidRowRepeatRule(activePart.rowRepeat, activePart.rounds)
+                      : false;
+                    const stepUnitCap =
+                      getRoundStepUnit(activePart?.rounds[0]?.label) === 'row' ? 'Row' : 'Round';
+                    const repeatCount = activePart ? getPartRepeatCount(activePart) : 1;
+                    const activePiece = activePart ? getPartActivePieceNumber(activePart) : 1;
+                    const activeDone = activePart ? isPartCompleted(activePart) : false;
+                    const pct = activePart ? getPartOverallProgressPct(activePart) : null;
+                    const timesMade = getProjectTimesMade(project);
+                    const inactive = isProjectInactive(project);
 
-                  return (
-                    <button
-                      key={project.id}
-                      type="button"
-                      className="project-card"
-                      style={{ '--project-accent': project.accentColor } as React.CSSProperties}
-                      onClick={() => onOpenProject(project.id)}
-                    >
-                      <div className="project-card-accent" aria-hidden="true" />
-                      <div className="project-card-body">
-                        <div className="project-card-top">
-                          <h3>{project.name}</h3>
-                          {project.pattern.kind !== 'none' && (
-                            <span className="pattern-badge">
-                              <FileText size={12} />
-                              {project.pattern.kind.toUpperCase()}
-                            </span>
-                          )}
-                        </div>
+                    return (
+                      <div
+                        key={project.id}
+                        className={`project-card ${inactive ? 'is-inactive' : ''}`}
+                        style={{ '--project-accent': project.accentColor } as React.CSSProperties}
+                      >
+                        <div className="project-card-accent" aria-hidden="true" />
+                        <div className="project-card-body">
+                          <button
+                            type="button"
+                            className="project-card-main-btn"
+                            onClick={() => onOpenProject(project.id)}
+                          >
+                            <div className="project-card-top">
+                              <h3>{project.name}</h3>
+                              <div className="project-card-badges">
+                                {timesMade > 0 && (
+                                  <span
+                                    className="made-count-badge"
+                                    title={`Completed ${timesMade} ${timesMade === 1 ? 'time' : 'times'}`}
+                                  >
+                                    <Award size={11} aria-hidden="true" />
+                                    Made {timesMade}×
+                                  </span>
+                                )}
+                                {inactive && (
+                                  <span className="inactive-badge">
+                                    <Archive size={11} aria-hidden="true" />
+                                    Inactive
+                                  </span>
+                                )}
+                                {project.pattern.kind !== 'none' && (
+                                  <span className="pattern-badge">
+                                    <FileText size={12} />
+                                    {project.pattern.kind.toUpperCase()}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
 
-                        {project.pattern.libraryTitle && (
-                          <p className="project-card-book">
-                            <BookMarked size={12} />
-                            <span>
-                              {project.pattern.libraryTitle}
-                              {project.pattern.range?.label
-                                ? ` · ${project.pattern.range.label}`
-                                : ''}
-                            </span>
-                          </p>
-                        )}
-
-                        {formatSuppliesSummary(project) && (
-                          <p className="project-card-specs">{formatSuppliesSummary(project)}</p>
-                        )}
-
-                        {activePart && (
-                          <div className="project-card-status">
-                            <span className="status-part-name">
-                              {repeatCount > 1 ? (
-                                activeDone ? (
-                                  <>
-                                    {activePart.name}: <strong>All {repeatCount} done</strong>
-                                  </>
-                                ) : (
-                                  <>
-                                    {activePart.name} (#{activePiece}/{repeatCount}):{' '}
-                                    <strong>Round {activePart.currentRound}</strong>
-                                    {totalRounds > 0 ? ` / ${totalRounds}` : ''}
-                                  </>
-                                )
-                              ) : (
-                                <>
-                                  {activePart.name}: <strong>Round {activePart.currentRound}</strong>
-                                  {totalRounds > 0 ? ` / ${totalRounds}` : ''}
-                                </>
-                              )}
-                            </span>
-                            {project.parts.length > 1 && (
-                              <span className="status-parts-summary">
-                                {doneParts === project.parts.length ? (
-                                  <CheckCircle2 size={13} className="done-icon" />
-                                ) : null}
-                                {doneParts}/{project.parts.length} parts
-                              </span>
+                            {project.pattern.libraryTitle && (
+                              <p className="project-card-book">
+                                <BookMarked size={12} />
+                                <span>
+                                  {project.pattern.libraryTitle}
+                                  {project.pattern.range?.label
+                                    ? ` · ${project.pattern.range.label}`
+                                    : ''}
+                                </span>
+                              </p>
                             )}
-                          </div>
-                        )}
 
-                        {pct !== null && (
-                          <div className="card-progress-track" aria-hidden="true">
-                            <div className="card-progress-fill" style={{ width: `${pct}%` }} />
-                          </div>
-                        )}
+                            {formatSuppliesSummary(project) && (
+                              <p className="project-card-specs">{formatSuppliesSummary(project)}</p>
+                            )}
 
-                        <div className="project-card-footer">
-                          <span>
-                            {project.patternPosition.label
-                              ? `Saved at ${project.patternPosition.label}`
-                              : 'Tap to continue'}
-                          </span>
-                          <span>{formatRelativeDate(project.updatedAt)}</span>
+                            {activePart && (
+                              <div className="project-card-status">
+                                <span className="status-part-name">
+                                  {repeatCount > 1 ? (
+                                    activeDone ? (
+                                      <>
+                                        {activePart.name}: <strong>All {repeatCount} done</strong>
+                                      </>
+                                    ) : (
+                                      <>
+                                        {activePart.name} (#{activePiece}/{repeatCount}):{' '}
+                                        <strong>
+                                          {stepUnitCap} {activePart.currentRound}
+                                        </strong>
+                                        {effectiveTotal !== null && effectiveTotal > 0
+                                          ? ` / ${effectiveTotal}`
+                                          : hasRowLoop
+                                            ? ' ↻'
+                                            : ''}
+                                      </>
+                                    )
+                                  ) : (
+                                    <>
+                                      {activePart.name}:{' '}
+                                      <strong>
+                                        {stepUnitCap} {activePart.currentRound}
+                                      </strong>
+                                      {effectiveTotal !== null && effectiveTotal > 0
+                                        ? ` / ${effectiveTotal}`
+                                        : hasRowLoop
+                                          ? ' ↻'
+                                          : ''}
+                                    </>
+                                  )}
+                                </span>
+                                {project.parts.length > 1 && (
+                                  <span className="status-parts-summary">
+                                    {doneParts === project.parts.length ? (
+                                      <CheckCircle2 size={13} className="done-icon" />
+                                    ) : null}
+                                    {doneParts}/{project.parts.length} parts
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {pct !== null && (
+                              <div className="card-progress-track" aria-hidden="true">
+                                <div className="card-progress-fill" style={{ width: `${pct}%` }} />
+                              </div>
+                            )}
+                          </button>
+
+                          <div className="project-card-footer">
+                            <span className="project-card-footer-meta">
+                              {inactive
+                                ? `Inactive · ${formatRelativeDate(project.updatedAt)}`
+                                : project.patternPosition.label
+                                  ? `Saved at ${project.patternPosition.label}`
+                                  : formatRelativeDate(project.updatedAt)}
+                            </span>
+                            <div className="project-card-footer-actions">
+                              {inactive ? (
+                                <button
+                                  type="button"
+                                  className="card-quick-action is-restart"
+                                  title="Mark active and start working on this project again"
+                                  onClick={() => onRestartProject(project)}
+                                >
+                                  <Play size={12} aria-hidden="true" />
+                                  <span>Restart</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="card-quick-action"
+                                  title="Move to Inactive projects"
+                                  aria-label={`Mark ${project.name} inactive`}
+                                  onClick={() => onToggleProjectInactive(project)}
+                                >
+                                  <Archive size={12} aria-hidden="true" />
+                                  <span>Pause</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )
         ) : /* Pattern Library Tab */

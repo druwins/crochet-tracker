@@ -1,11 +1,21 @@
 import React from 'react';
-import { Edit3, Palette, Wrench } from 'lucide-react';
+import { BookOpen, Edit3, ExternalLink, Palette, Wrench } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import {
   getProjectHooks,
   getProjectYarns,
   type CrochetProject,
 } from '../types';
+
+function isSafeHttpUrl(url?: string): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 interface SuppliesSheetModalProps {
   open: boolean;
@@ -64,9 +74,23 @@ export const SuppliesSheetModal: React.FC<SuppliesSheetModalProps> = ({
               {yarns.map((yarn) => (
                 <li key={yarn.id} className="supply-view-item is-yarn">
                   <div className="supply-yarn-top">
-                    <strong>{yarn.color || yarn.name || 'Yarn'}</strong>
-                    {yarn.color && yarn.name && (
-                      <span className="supply-sub-note">{yarn.name}</span>
+                    <div className="supply-yarn-title-wrap">
+                      <strong>{yarn.color || yarn.name || 'Yarn'}</strong>
+                      {yarn.color && yarn.name && (
+                        <span className="supply-sub-note">{yarn.name}</span>
+                      )}
+                    </div>
+                    {isSafeHttpUrl(yarn.url) && (
+                      <a
+                        href={yarn.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="supply-yarn-link"
+                        title="Open yarn link"
+                      >
+                        <ExternalLink size={13} aria-hidden="true" />
+                        <span>Link</span>
+                      </a>
                     )}
                   </div>
                   {(yarn.weight || yarn.material) && (
@@ -86,6 +110,26 @@ export const SuppliesSheetModal: React.FC<SuppliesSheetModalProps> = ({
           <section className="supplies-view-block">
             <h3 className="supplies-view-heading">Notes</h3>
             <p className="supplies-notes-body">{project.notes}</p>
+          </section>
+        )}
+
+        {/* Stitch Abbreviations */}
+        {project.abbreviations && project.abbreviations.length > 0 && (
+          <section className="supplies-view-block">
+            <h3 className="supplies-view-heading">
+              <BookOpen size={15} className="accent-icon" />
+              Abbreviations ({project.abbreviations.length})
+            </h3>
+            <dl className="abbr-list is-compact">
+              {project.abbreviations.map((item) => (
+                <div key={item.abbr} className="abbr-row">
+                  <dt className="abbr-term">
+                    <span className="abbr-code-pill">{item.abbr}</span>
+                  </dt>
+                  <dd className="abbr-meaning">{item.meaning}</dd>
+                </div>
+              ))}
+            </dl>
           </section>
         )}
 

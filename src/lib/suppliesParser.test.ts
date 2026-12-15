@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  extractAbbreviationsFromText,
   extractSuppliesFromText,
+  mergeAbbreviations,
   mergeExtractedHooks,
   mergeExtractedYarns,
   mergeNotionsIntoNotes,
@@ -123,5 +125,38 @@ R1: 6 sc in MR (6)
     const mergedAgain = mergeNotionsIntoNotes(mergedNotes, ['Polyfil', 'Stitch marker']);
     expect(mergedAgain).toContain('• Stitch marker');
     expect(mergedAgain.match(/Polyfil/g)).toHaveLength(1);
+
+    const withDetails = mergeNotionsIntoNotes(
+      '',
+      ['Tapestry needle'],
+      ['Target Size: Roughly 8" x 8"']
+    );
+    expect(withDetails).toBe('Target Size: Roughly 8" x 8"\n\nOther materials:\n• Tapestry needle');
+  });
+
+  it('extracts and merges stitch abbreviations without duplicates', () => {
+    const text = `
+Stitch Abbreviations (US Terms)
+ch: chain
+sc: single crochet
+dc: double crochet
+sk: skip
+
+Row 1: sc across
+    `;
+    const extracted = extractAbbreviationsFromText(text);
+    expect(extracted).toEqual([
+      { abbr: 'ch', meaning: 'chain' },
+      { abbr: 'sc', meaning: 'single crochet' },
+      { abbr: 'dc', meaning: 'double crochet' },
+      { abbr: 'sk', meaning: 'skip' },
+    ]);
+
+    const merged = mergeAbbreviations(
+      [{ abbr: 'SC', meaning: 'single crochet' }],
+      extracted
+    );
+    expect(merged).toHaveLength(4);
+    expect(merged.map((a) => a.abbr)).toEqual(['SC', 'ch', 'dc', 'sk']);
   });
 });

@@ -7,9 +7,11 @@ import {
   ChevronUp,
   Clock,
   Info,
+  Link2,
   Minus,
   Moon,
   Plus,
+  RefreshCw,
   Repeat2,
   RotateCcw,
   RotateCw,
@@ -17,14 +19,22 @@ import {
   X,
 } from 'lucide-react';
 import {
+  formatRowRepeatRange,
   getPartActivePieceNumber,
   getPartCompletedRepeats,
+  getPartEffectiveTotalRounds,
   getPartRepeatCount,
   getRoundStepUnit,
   isPartCompleted,
+  isPartInOpenRepeatZone,
+  isPartOnLastRound,
+  isValidRowRepeatRule,
+  parseFoundationChainInfo,
   parseStitchCountDisplay,
+  resolvePartRoundStep,
   type CrochetProject,
   type ProjectPart,
+  type ResolvedRoundStep,
 } from '../types';
 import { findMatchingStitches } from '../data/stitchGuide';
 import { getFocusInstructionDensity } from '../lib/focusLayout';
@@ -73,12 +83,13 @@ function getSavedDimPreference(): boolean {
 }
 
 interface FocusCalloutProps {
-  variant: 'before' | 'reminder' | 'after';
+  variant: 'before' | 'reminder' | 'after' | 'foundation';
   label: string;
   text: string;
+  badge?: string;
 }
 
-const FocusCallout: React.FC<FocusCalloutProps> = ({ variant, label, text }) => {
+const FocusCallout: React.FC<FocusCalloutProps> = ({ variant, label, text, badge }) => {
   const calloutRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLParagraphElement | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -127,8 +138,13 @@ const FocusCallout: React.FC<FocusCalloutProps> = ({ variant, label, text }) => 
     >
       <div className="focus-callout-head">
         <span className="focus-callout-label">
-          <Info size={14} aria-hidden="true" />
+          {variant === 'foundation' ? (
+            <Link2 size={14} aria-hidden="true" />
+          ) : (
+            <Info size={14} aria-hidden="true" />
+          )}
           <span>{label}</span>
+          {badge && <span className="foundation-count-pill compact">{badge}</span>}
         </span>
         {canToggle && (
           <button
@@ -193,34 +209,40 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   const partDone = isPartCompleted(activePart);
   const roundStartedInfo = useRoundStartedInfo(activePart.roundStartedAt);
 
+  const validRowRepeat = isValidRowRepeatRule(activePart.rowRepeat, activePart.rounds)
+    ? activePart.rowRepeat
+    : undefined;
+  const currentStep = resolvePartRoundStep(activePart, activePart.currentRound);
   const currentIdx = activePart.rounds.findIndex((r) => r.number === activePart.currentRound);
-  const resolvedIdx =
-    currentIdx >= 0
-      ? currentIdx
-      : activePart.currentRound >= 1 && activePart.currentRound <= activePart.rounds.length
-        ? activePart.currentRound - 1
-        : -1;
-
-  const currentStep = resolvedIdx >= 0 ? activePart.rounds[resolvedIdx] : undefined;
-  const prevStep = resolvedIdx > 0 ? activePart.rounds[resolvedIdx - 1] : undefined;
-  const nextStep =
-    resolvedIdx >= 0 && resolvedIdx < activePart.rounds.length - 1
-      ? activePart.rounds[resolvedIdx + 1]
+  const prevStep: ResolvedRoundStep | undefined =
+    activePart.currentRound > 1
+      ? resolvePartRoundStep(activePart, activePart.currentRound - 1) ??
+        (currentIdx > 0 ? activePart.rounds[currentIdx - 1] : undefined)
       : undefined;
+  const nextStep: ResolvedRoundStep | undefined =
+    resolvePartRoundStep(activePart, activePart.currentRound + 1) ??
+    (currentIdx >= 0 && currentIdx < activePart.rounds.length - 1
+      ? activePart.rounds[currentIdx + 1]
+      : undefined);
 
   const totalRounds = activePart.rounds.length;
-  const lastRoundNumber =
-    totalRounds > 0 ? activePart.rounds[totalRounds - 1].number : null;
+  const effectiveTotal = getPartEffectiveTotalRounds(activePart);
   const firstRoundLabel = activePart.rounds[0]?.label ?? 'R1';
-  const isLastListedRound = lastRoundNumber !== null && activePart.currentRound === lastRoundNumber;
+  const isLastListedRound = isPartOnLastRound(activePart);
+  const inOpenRepeatZone = isPartInOpenRepeatZone(activePart);
   const hasMoreRepeatsInPart = repeatCount > 1 && completedRepeats < repeatCount - 1;
   const nextRestartPieceNum = partDone ? completedRepeats + 1 : completedRepeats + 2;
   const progressPct =
-    totalRounds > 0
-      ? Math.min(100, Math.round((Math.min(activePart.currentRound, totalRounds) / totalRounds) * 100))
+    effectiveTotal !== null && effectiveTotal > 0
+      ? Math.min(
+          100,
+          Math.round((Math.min(activePart.currentRound, effectiveTotal) / effectiveTotal) * 100)
+        )
       : 0;
   const matchedStitches = currentStep ? findMatchingStitches(currentStep.instruction) : [];
-  const stepUnitLabel = getRoundStepUnit(currentStep?.label);
+  const stepUnitLabel = getRoundStepUnit(currentStep?.label ?? activePart.rounds[0]?.label);
+  const stepUnitCap = stepUnitLabel === 'row' ? 'Row' : 'Round';
+  const currentFoundation = parseFoundationChainInfo(currentStep?.beforeNote);
   const parsedStitchTotal = parseStitchCountDisplay(currentStep?.stitchCount);
   const prevParsedStitchTotal = parseStitchCountDisplay(prevStep?.stitchCount);
   const targetStitchNumber =
@@ -244,7 +266,7 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
   const stitchFeatureAriaLabel = parsedStitchTotal
     ? `Total in ${stepUnitLabel}: ${parsedStitchTotal.value}${parsedStitchTotal.unit ? ` ${parsedStitchTotal.unit}` : ''}`
     : undefined;
-  const showDonePartBtn = !isLastListedRound && (repeatCount > 1 || partDone);
+  const showDonePartBtn = !isLastListedRound && (repeatCount > 1 || partDone || inOpenRepeatZone);
   const beforeCalloutText = currentStep?.beforeNote || (!currentStep?.beforeNote ? prevStep?.afterNote : undefined);
   const additionalTextLength =
     (beforeCalloutText?.trim().length ?? 0) +
@@ -560,19 +582,33 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
               className="focus-round-badge"
               key={stepAnim ? `badge-${stepAnim.key}` : 'badge-init'}
             >
-              {currentStep ? currentStep.label : `Round ${activePart.currentRound}`}
+              {currentStep ? currentStep.label : `${stepUnitCap} ${activePart.currentRound}`}
             </span>
+            {currentStep?.isRepeatVirtual && currentStep.repeatSourceLabel && (
+              <span className="focus-repeat-badge">
+                <RefreshCw size={13} aria-hidden="true" />
+                Like {currentStep.repeatSourceLabel}
+                {currentStep.repeatCycle ? ` · #${currentStep.repeatCycle}` : ''}
+              </span>
+            )}
+            {currentStep?.isRepeatVirtual && currentStep.matchesEndOnRound && (
+              <span className="focus-repeat-badge is-done">Good stopping {stepUnitLabel}</span>
+            )}
             {repeatCount > 1 && (
               <span className={`focus-repeat-badge ${partDone ? 'is-done' : ''}`}>
                 <Repeat2 size={14} aria-hidden="true" />
                 {partDone ? `All ${repeatCount} done` : `Piece ${activePiece} of ${repeatCount}`}
               </span>
             )}
-            {totalRounds > 0 && (
+            {effectiveTotal !== null && effectiveTotal > 0 ? (
               <span className="focus-progress-text">
-                of {totalRounds} · {progressPct}%
+                of {effectiveTotal} · {progressPct}%
               </span>
-            )}
+            ) : validRowRepeat ? (
+              <span className="focus-progress-text">
+                Repeats {formatRowRepeatRange(validRowRepeat, stepUnitLabel)}
+              </span>
+            ) : null}
             {roundStartedInfo && (
               <time
                 dateTime={roundStartedInfo.iso}
@@ -586,7 +622,7 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
             )}
           </div>
 
-          {totalRounds > 0 && (
+          {effectiveTotal !== null && effectiveTotal > 0 && (
             <div className="focus-progress-track" aria-hidden="true">
               <div className="focus-progress-fill" style={{ width: `${progressPct}%` }} />
             </div>
@@ -671,15 +707,24 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
               <div className="focus-instruction-content">
                 {currentStep ? (
                   <>
-                    {currentStep.beforeNote && (
-                      <FocusCallout
-                        key={`${activePart.id}-${currentStep.id}-before`}
-                        variant="before"
-                        label={`Before ${currentStep.label}`}
-                        text={currentStep.beforeNote}
-                      />
-                    )}
-                    {!currentStep.beforeNote && prevStep?.afterNote && (
+                    {currentStep.beforeNote &&
+                      (currentFoundation ? (
+                        <FocusCallout
+                          key={`${activePart.id}-${currentStep.id}-foundation`}
+                          variant="foundation"
+                          label="Foundation Chain"
+                          badge={currentFoundation.chainCount}
+                          text={currentFoundation.displayText}
+                        />
+                      ) : (
+                        <FocusCallout
+                          key={`${activePart.id}-${currentStep.id}-before`}
+                          variant="before"
+                          label={`Before ${currentStep.label}`}
+                          text={currentStep.beforeNote}
+                        />
+                      ))}
+                    {!currentStep.beforeNote && prevStep?.afterNote && !currentStep.isRepeatVirtual && (
                       <FocusCallout
                         key={`${activePart.id}-${currentStep.id}-reminder`}
                         variant="reminder"
@@ -981,10 +1026,15 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
               )}
               <span className="focus-next-btn-top">
                 <Check size={24} />
-                <span>Done · Next Round</span>
+                <span>Done · Next {stepUnitCap}</span>
               </span>
               <span className="focus-next-btn-sub">
-                <span>Round {activePart.currentRound + 1}</span>
+                <span>
+                  {nextStep?.label ?? `${stepUnitCap} ${activePart.currentRound + 1}`}
+                  {nextStep?.isRepeatVirtual && nextStep.repeatSourceLabel
+                    ? ` (${nextStep.repeatSourceLabel})`
+                    : ''}
+                </span>
                 <ChevronRight size={18} />
               </span>
             </button>
@@ -1167,21 +1217,33 @@ export const FocusModeView: React.FC<FocusModeViewProps> = ({
                     <span>Done #{activePiece}</span>
                   </button>
                 )
-              ) : (
-                partDone && (
-                  <button
-                    type="button"
-                    className="focus-done-part-btn is-done"
-                    onClick={() => {
-                      hapticTap(12);
-                      onTogglePartDone();
-                    }}
-                  >
-                    <CheckCircle2 size={18} />
-                    <span>Done</span>
-                  </button>
-                )
-              ))}
+              ) : partDone ? (
+                <button
+                  type="button"
+                  className="focus-done-part-btn is-done"
+                  onClick={() => {
+                    hapticTap(12);
+                    onTogglePartDone();
+                  }}
+                >
+                  <CheckCircle2 size={18} />
+                  <span>Done</span>
+                </button>
+              ) : inOpenRepeatZone ? (
+                <button
+                  type="button"
+                  className={`focus-done-part-btn ${currentStep?.matchesEndOnRound ? 'is-done' : ''}`}
+                  title={
+                    nextPartName
+                      ? `Done repeating — move to ${nextPartName}`
+                      : `Mark ${activePart.name} complete`
+                  }
+                  onClick={() => handleFinishNextAction('secondary')}
+                >
+                  <CheckCircle2 size={18} />
+                  <span>{nextPartName ? 'Done →' : 'Finish'}</span>
+                </button>
+              ) : null)}
           </div>
         </aside>
       </div>

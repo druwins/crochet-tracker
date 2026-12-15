@@ -1,53 +1,69 @@
 import React, { useRef, useState } from 'react';
 import {
+  Archive,
   ArrowLeft,
+  Award,
   BookOpen,
   CheckCircle2,
   Columns2,
+  FileText,
   HelpCircle,
   ListChecks,
   Maximize2,
   Palette,
+  Play,
   Plus,
   Repeat2,
   Settings,
   Sun,
 } from 'lucide-react';
 import {
+  areAllProjectPartsCompleted,
   completeCurrentPartPiece,
+  completeProjectRun,
   createId,
   findNextIncompletePart,
   finishAndRestartPartPiece,
   formatSuppliesSummary,
   getPartCompletedRepeats,
+  getPartEffectiveTotalRounds,
   getPartRepeatCount,
   getProjectHooks,
+  getProjectTimesMade,
   getProjectYarns,
   isPartCompleted,
+  isProjectInactive,
+  isValidRowRepeatRule,
+  restartProjectRun,
   setPartCompletedRepeats,
   togglePartCompleted,
   updatePartRepeatCount,
+  type CompleteProjectRunOptions,
   type CrochetProject,
   type PatternBookmark,
   type PatternRange,
   type ProjectPart,
+  type RowRepeatRule,
   type WorkspaceTab,
 } from '../types';
 import type { ParsedSection, ParsedSupplies } from '../lib/patternParser';
 import {
   formatSuppliesDetectedSummary,
   hasParsedSupplies,
+  mergeAbbreviations,
   mergeExtractedHooks,
   mergeExtractedYarns,
   mergeNotionsIntoNotes,
 } from '../lib/suppliesParser';
 import type { PdfExtractMode } from '../lib/pdfLayout';
 import { RoundTrackerView } from './RoundTrackerView';
+import { ProjectDescriptionView } from './ProjectDescriptionView';
 import { PatternViewer } from './PatternViewer';
 import { CounterDock } from './CounterDock';
 import { PartsSheetModal } from './PartsSheetModal';
 import { RoundImportModal } from './RoundImportModal';
 import { SuppliesSheetModal } from './SuppliesSheetModal';
+import { FinishProjectModal } from './FinishProjectModal';
 import { FocusModeView } from './FocusModeView';
 import {
   getSavedWakeLockPreference,
@@ -75,8 +91,10 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   onAttachPatternFile,
 }) => {
   const [tab, setTab] = useState<WorkspaceTab>('rounds');
+  const [viewingDescription, setViewingDescription] = useState(false);
   const [partsModalOpen, setPartsModalOpen] = useState(false);
   const [suppliesModalOpen, setSuppliesModalOpen] = useState(false);
+  const [finishModalOpen, setFinishModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importSeedText, setImportSeedText] = useState('');
   const [importSourceLabel, setImportSourceLabel] = useState<string | undefined>(undefined);
@@ -91,6 +109,30 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
 
   const activePart =
     project.parts.find((p) => p.id === project.activePartId) ?? project.parts[0];
+  const projectInactive = isProjectInactive(project);
+  const allPartsDone = areAllProjectPartsCompleted(project);
+  const timesMade = getProjectTimesMade(project);
+
+  const handleConfirmFinishProject = (options: CompleteProjectRunOptions) => {
+    const updated = completeProjectRun(project, options);
+    onUpdateProject(updated);
+    if (options.markInactive) {
+      onBack();
+      return;
+    }
+    const nextMade = getProjectTimesMade(updated);
+    showToast(
+      options.clearProgress
+        ? `Logged finished (Made ${nextMade}×) & reset progress`
+        : `Logged finished (Made ${nextMade}×)`
+    );
+  };
+
+  const handleRestartInactiveProject = () => {
+    const restarted = restartProjectRun(project);
+    onUpdateProject(restarted);
+    showToast(`"${project.name}" is back in Active Projects`);
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -261,7 +303,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     if (!hasParsedSupplies(supplies) || !supplies) return baseProject;
     const nextHooks = mergeExtractedHooks(getProjectHooks(baseProject), supplies.hooks);
     const nextYarns = mergeExtractedYarns(getProjectYarns(baseProject), supplies.yarns);
-    const nextNotes = mergeNotionsIntoNotes(baseProject.notes, supplies.notions);
+    const nextNotes = mergeNotionsIntoNotes(baseProject.notes, supplies.notions, supplies.details);
+    const nextAbbreviations = mergeAbbreviations(
+      baseProject.abbreviations,
+      supplies.abbreviations
+    );
     return {
       ...baseProject,
       hooks: nextHooks,
@@ -273,6 +319,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
             .join(' · ')
         : baseProject.yarnInfo,
       notes: nextNotes || undefined,
+      abbreviations: nextAbbreviations.length > 0 ? nextAbbreviations : undefined,
     };
   };
 
@@ -286,7 +333,8 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     rounds: ProjectPart['rounds'],
     mode: 'replace' | 'append',
     detectedRepeatCount?: number,
-    supplies?: ParsedSupplies
+    supplies?: ParsedSupplies,
+    detectedRowRepeat?: RowRepeatRule
   ) => {
     const nextRounds = mode === 'append' ? [...activePart.rounds, ...rounds] : rounds;
     let nextPart: ProjectPart = {
@@ -294,6 +342,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       rounds: nextRounds,
       currentRound: mode === 'replace' ? (nextRounds[0]?.number ?? 1) : activePart.currentRound,
       ...(mode === 'replace' ? { roundStartedAt: undefined } : {}),
+      ...(detectedRowRepeat
+        ? { rowRepeat: detectedRowRepeat }
+        : mode === 'replace'
+          ? { rowRepeat: undefined }
+          : {}),
     };
     if (
       detectedRepeatCount &&
@@ -307,6 +360,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       parts: project.parts.map((p) => (p.id === nextPart.id ? nextPart : p)),
     };
     onUpdateProject(applyImportedSupplies(withPart, supplies));
+    setViewingDescription(false);
     setTab('rounds');
     const repeatSuffix =
       detectedRepeatCount && detectedRepeatCount > 1 && getPartRepeatCount(nextPart) === detectedRepeatCount
@@ -342,7 +396,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       if (existing) {
         const i = nextParts.findIndex((p) => p.id === existing.id);
         if (i >= 0) {
-          let merged: ProjectPart = { ...existing, rounds: sec.rounds };
+          let merged: ProjectPart = {
+            ...existing,
+            rounds: sec.rounds,
+            rowRepeat: sec.rowRepeat,
+          };
           if (sec.repeatCount && sec.repeatCount > 1) {
             merged = updatePartRepeatCount(merged, sec.repeatCount);
           }
@@ -360,6 +418,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
           ...(sec.repeatCount && sec.repeatCount > 1
             ? { repeatCount: sec.repeatCount, completedRepeats: 0 }
             : {}),
+          ...(sec.rowRepeat ? { rowRepeat: sec.rowRepeat } : {}),
         };
         nextParts.push(created);
         if (idx === 0) firstImportedId = created.id;
@@ -372,6 +431,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       activePartId: firstImportedId,
     };
     onUpdateProject(applyImportedSupplies(withParts, supplies));
+    setViewingDescription(false);
     setTab('rounds');
     showToast(
       hasParsedSupplies(supplies)
@@ -452,13 +512,32 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
       </header>
 
       {/* Multi-Part Horizontal Strip */}
-      <div className="parts-strip" role="tablist" aria-label="Project parts">
+      <div className="parts-strip" role="tablist" aria-label="Project description and parts">
         <div className="parts-scroll">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewingDescription}
+            className={`part-pill part-pill-description ${viewingDescription ? 'is-selected' : ''}`}
+            title="View project hooks, yarns, notes & abbreviations"
+            onClick={() => {
+              setViewingDescription(true);
+              if (tab === 'pattern') {
+                setTab('rounds');
+              }
+            }}
+          >
+            <FileText size={13} aria-hidden="true" />
+            <span>Description</span>
+          </button>
+
           {project.parts.map((part) => {
-            const isSelected = part.id === activePart.id;
+            const isSelected = !viewingDescription && part.id === activePart.id;
             const repeatCount = getPartRepeatCount(part);
             const completedRepeats = getPartCompletedRepeats(part);
             const partDone = isPartCompleted(part);
+            const effectiveTotal = getPartEffectiveTotalRounds(part);
+            const hasRowLoop = isValidRowRepeatRule(part.rowRepeat, part.rounds);
             return (
               <button
                 key={part.id}
@@ -466,12 +545,13 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 role="tab"
                 aria-selected={isSelected}
                 className={`part-pill ${isSelected ? 'is-selected' : ''} ${partDone ? 'is-done' : ''}`}
-                onClick={() =>
+                onClick={() => {
+                  setViewingDescription(false);
                   onUpdateProject({
                     ...project,
                     activePartId: part.id,
-                  })
-                }
+                  });
+                }}
               >
                 {partDone && <CheckCircle2 size={13} />}
                 <span>{part.name}</span>
@@ -487,7 +567,11 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
                 {!(partDone && repeatCount > 1) && (
                   <span className="part-pill-count">
                     R{part.currentRound}
-                    {part.rounds.length > 0 ? `/${part.rounds.length}` : ''}
+                    {effectiveTotal !== null && effectiveTotal > 0
+                      ? `/${effectiveTotal}`
+                      : hasRowLoop
+                        ? ' ↻'
+                        : ''}
                   </span>
                 )}
               </button>
@@ -553,26 +637,78 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         </div>
       </div>
 
+      {/* Status Banner when project is Inactive or all parts are complete */}
+      {projectInactive ? (
+        <div className="workspace-status-banner is-inactive" role="status">
+          <span className="workspace-status-text">
+            <Archive size={14} aria-hidden="true" />
+            <span>
+              Marked <strong>Inactive</strong>
+              {timesMade > 0 ? ` · Made ${timesMade}×` : ''}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={handleRestartInactiveProject}
+          >
+            <Play size={13} />
+            Restart Project
+          </button>
+        </div>
+      ) : allPartsDone ? (
+        <div className="workspace-status-banner is-complete" role="status">
+          <span className="workspace-status-text">
+            <Award size={15} aria-hidden="true" />
+            <span>
+              All parts complete!
+              {timesMade > 0 ? ` (Made ${timesMade}× so far)` : ''}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setFinishModalOpen(true)}
+          >
+            <CheckCircle2 size={14} />
+            Finish &amp; Log Made
+          </button>
+        </div>
+      ) : null}
+
       {/* Main Content Area */}
       <main className={`workspace-body mode-${tab}`}>
-        {tab === 'rounds' && (
-          <RoundTrackerView
-            part={activePart}
-            accentColor={project.accentColor}
-            hasPatternDoc={project.pattern.kind !== 'none'}
-            onSelectRound={handleSelectRound}
-            onUpdatePart={updateActivePart}
-            onCompletePiece={handleCompleteCurrentPiece}
-            onOpenImportModal={() => {
-              setImportSeedText('');
-              setImportSourceLabel(undefined);
-              setReextractPdfFn(undefined);
-              setImportModalOpen(true);
-            }}
-            onSwitchToPattern={() => setTab('pattern')}
-            onOpenStitchGuide={(stitchId) => onOpenStitchGuide(stitchId)}
-          />
-        )}
+        {tab === 'rounds' &&
+          (viewingDescription ? (
+            <ProjectDescriptionView
+              project={project}
+              onUpdateProject={onUpdateProject}
+              onSelectPart={(partId) => {
+                setViewingDescription(false);
+                onUpdateProject({ ...project, activePartId: partId });
+              }}
+              onOpenSettings={onOpenSettings}
+              onOpenFinishModal={() => setFinishModalOpen(true)}
+              onOpenStitchGuide={onOpenStitchGuide}
+            />
+          ) : (
+            <RoundTrackerView
+              part={activePart}
+              accentColor={project.accentColor}
+              hasPatternDoc={project.pattern.kind !== 'none'}
+              onSelectRound={handleSelectRound}
+              onUpdatePart={updateActivePart}
+              onCompletePiece={handleCompleteCurrentPiece}
+              onOpenImportModal={() => {
+                setImportSeedText('');
+                setImportSourceLabel(undefined);
+                setReextractPdfFn(undefined);
+                setImportModalOpen(true);
+              }}
+              onSwitchToPattern={() => setTab('pattern')}
+              onOpenStitchGuide={(stitchId) => onOpenStitchGuide(stitchId)}
+            />
+          ))}
 
         {tab === 'pattern' && (
           <PatternViewer
@@ -605,40 +741,56 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
               />
             </div>
             <div className="split-rounds-pane">
-              <RoundTrackerView
-                part={activePart}
-                accentColor={project.accentColor}
-                hasPatternDoc={project.pattern.kind !== 'none'}
-                onSelectRound={handleSelectRound}
-                onUpdatePart={updateActivePart}
-                onCompletePiece={handleCompleteCurrentPiece}
-                onOpenImportModal={() => {
-                  setImportSeedText('');
-                  setImportSourceLabel(undefined);
-                  setImportModalOpen(true);
-                }}
-                onSwitchToPattern={() => setTab('pattern')}
-                onOpenStitchGuide={(stitchId) => onOpenStitchGuide(stitchId)}
-              />
+              {viewingDescription ? (
+                <ProjectDescriptionView
+                  project={project}
+                  onUpdateProject={onUpdateProject}
+                  onSelectPart={(partId) => {
+                    setViewingDescription(false);
+                    onUpdateProject({ ...project, activePartId: partId });
+                  }}
+                  onOpenSettings={onOpenSettings}
+                  onOpenFinishModal={() => setFinishModalOpen(true)}
+                  onOpenStitchGuide={onOpenStitchGuide}
+                />
+              ) : (
+                <RoundTrackerView
+                  part={activePart}
+                  accentColor={project.accentColor}
+                  hasPatternDoc={project.pattern.kind !== 'none'}
+                  onSelectRound={handleSelectRound}
+                  onUpdatePart={updateActivePart}
+                  onCompletePiece={handleCompleteCurrentPiece}
+                  onOpenImportModal={() => {
+                    setImportSeedText('');
+                    setImportSourceLabel(undefined);
+                    setImportModalOpen(true);
+                  }}
+                  onSwitchToPattern={() => setTab('pattern')}
+                  onOpenStitchGuide={(stitchId) => onOpenStitchGuide(stitchId)}
+                />
+              )}
             </div>
           </div>
         )}
       </main>
 
       {/* Persistent Thumb-Friendly Round Counter Dock */}
-      <CounterDock
-        part={activePart}
-        accentColor={project.accentColor}
-        showInstructionTicker={tab === 'pattern'}
-        nextPartName={nextIncompletePart?.name}
-        onChangeRound={handleSelectRound}
-        onChangeStitchCounter={(count) =>
-          updateActivePart({ ...activePart, stitchCounter: count })
-        }
-        onCompletePiece={handleCompleteCurrentPiece}
-        onFinishAndNext={handleFinishAndNext}
-        onFinishAndRestart={handleFinishAndRestart}
-      />
+      {!viewingDescription && (
+        <CounterDock
+          part={activePart}
+          accentColor={project.accentColor}
+          showInstructionTicker={tab === 'pattern'}
+          nextPartName={nextIncompletePart?.name}
+          onChangeRound={handleSelectRound}
+          onChangeStitchCounter={(count) =>
+            updateActivePart({ ...activePart, stitchCounter: count })
+          }
+          onCompletePiece={handleCompleteCurrentPiece}
+          onFinishAndNext={handleFinishAndNext}
+          onFinishAndRestart={handleFinishAndRestart}
+        />
+      )}
 
       {/* Toast Notification (rendered inside FocusModeView when Focus Mode is open) */}
       {toast && !focusModeOpen && (
@@ -708,6 +860,13 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
         project={project}
         onClose={() => setSuppliesModalOpen(false)}
         onEditSupplies={onOpenSettings}
+      />
+
+      <FinishProjectModal
+        open={finishModalOpen}
+        project={project}
+        onClose={() => setFinishModalOpen(false)}
+        onConfirm={handleConfirmFinishProject}
       />
     </div>
   );

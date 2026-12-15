@@ -2,6 +2,7 @@ import {
   HOOK_SIZE_SUGGESTIONS,
   createId,
   type HookEntry,
+  type PatternAbbreviation,
   type YarnEntry,
 } from '../types';
 
@@ -9,11 +10,21 @@ export interface ParsedSupplies {
   hooks: Omit<HookEntry, 'id'>[];
   yarns: Omit<YarnEntry, 'id'>[];
   notions: string[];
+  /** Optional gauge, target size, or finished size lines */
+  details?: string[];
+  /** Optional pattern stitch abbreviations */
+  abbreviations?: PatternAbbreviation[];
 }
 
 export function hasParsedSupplies(supplies?: ParsedSupplies | null): boolean {
   if (!supplies) return false;
-  return supplies.hooks.length > 0 || supplies.yarns.length > 0 || supplies.notions.length > 0;
+  return (
+    supplies.hooks.length > 0 ||
+    supplies.yarns.length > 0 ||
+    supplies.notions.length > 0 ||
+    (supplies.details?.length ?? 0) > 0 ||
+    (supplies.abbreviations?.length ?? 0) > 0
+  );
 }
 
 export function formatSuppliesDetectedSummary(supplies: ParsedSupplies): string {
@@ -24,17 +35,23 @@ export function formatSuppliesDetectedSummary(supplies: ParsedSupplies): string 
   if (supplies.yarns.length > 0) {
     parts.push(`${supplies.yarns.length} ${supplies.yarns.length === 1 ? 'yarn' : 'yarns'}`);
   }
-  if (supplies.notions.length > 0) {
-    parts.push(`${supplies.notions.length} ${supplies.notions.length === 1 ? 'notion' : 'notions'}`);
+  const extraCount = supplies.notions.length + (supplies.details?.length ?? 0);
+  if (extraCount > 0) {
+    parts.push(`${extraCount} ${extraCount === 1 ? 'note' : 'notes'}`);
+  }
+  if (supplies.abbreviations && supplies.abbreviations.length > 0) {
+    parts.push(
+      `${supplies.abbreviations.length} ${supplies.abbreviations.length === 1 ? 'abbr.' : 'abbrs.'}`
+    );
   }
   return parts.join(', ');
 }
 
 const SUPPLIES_SECTION_HEADING_RE =
-  /^(?:[=\-*•\s]*)(?:you\s+will\s+need|what\s+you(?:'ll|\s+will)\s+need|materials?(?:\s+(?:needed|list|required|&\s*tools|and\s+tools|&\s*supplies|and\s+supplies))?|supplies(?:\s+(?:needed|list|required))?|tools\s*(?:&|and)\s*materials?|yarns?\s*(?:&|and)\s*(?:tools|materials?|supplies)|equipment|requirements?)\s*(?::\s*(.*))?[=\-*•\s]*$/i;
+  /^(?:[=\-*•\s]*)(?:you\s+will\s+need|what\s+you(?:'ll|\s+will)\s+need|materials?(?:\s+(?:needed|list|required|(?:&|and)\s*(?:tools|supplies|gauge|sizing|notions)))?|supplies(?:\s+(?:needed|list|required|(?:&|and)\s*(?:tools|gauge|notions)))?|tools\s*(?:&|and)\s*(?:materials?|supplies)|yarns?\s*(?:&|and)\s*(?:tools|materials?|supplies|gauge)|equipment|requirements?)(?:\s*\([^)]+\))?\s*(?::\s*(.*))?[=\-*•\s]*$/i;
 
 const END_SUPPLIES_HEADING_RE =
-  /^(?:[=\-*•\s]*)(?:abbreviations?|notes?|gauge|tension|finished\s+size|size|measurements?|skill\s+level|difficulty|pattern|instructions?|stitch\s+(?:guide|key)|special\s+stitches?|tips?|assembly|finishing|video\s+tutorial|printable\s+pdf|copyright)\s*:?\s*[=\-*•\s]*$/i;
+  /^(?:[=\-*•\s]*)(?:(?:stitch\s+)?abbreviations?|notes?|pattern\s+notes?|gauge|tension|finished\s+size|size|measurements?|skill\s+level|difficulty|pattern(?:\s+instructions?)?|instructions?|stitch\s+(?:guide|key)|special\s+stitches?|tips?|assembly|finishing|video\s+tutorial|printable\s+pdf|copyright)(?:\s*\([^)]+\))?\s*:?\s*[=\-*•\s]*$/i;
 
 const ROUND_START_RE =
   /^(?:r(?:nds?|ounds?|ows?|ds?)|r)\s*\.?\s*\d+(?:\s*[-–—]\s*\d+)?(?:\s*[:.)\-–—]|\s+)/i;
@@ -45,6 +62,18 @@ const WEB_NOISE_LINE_RE =
 const INLINE_HOOK_META_RE = /^(?:crochet\s+)?hooks?\s*:\s*(.+)$/i;
 const INLINE_YARN_META_RE = /^yarns?\s*:\s*(.+)$/i;
 const INLINE_NOTIONS_META_RE = /^(?:notions?|other\s+(?:materials?|supplies)|accessories)\s*:\s*(.+)$/i;
+const INLINE_DETAIL_META_RE = /^(?:target\s+size|finished\s+size|finished\s+measurements?|size|measurements?|gauge|tension|skill\s+level|difficulty)\s*:\s*(.+)$/i;
+
+const MARKDOWN_LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+
+function stripMarkdownLinks(text: string): { text: string; firstUrl?: string } {
+  let firstUrl: string | undefined;
+  const cleaned = text.replace(MARKDOWN_LINK_RE, (_full, label: string, url: string) => {
+    if (!firstUrl) firstUrl = url;
+    return label;
+  });
+  return { text: cleaned, firstUrl };
+}
 
 const HOOK_CONTEXT_RE = /\b(?:crochet\s+)?hooks?\b/i;
 
@@ -109,34 +138,52 @@ function parseHooksFromLine(line: string, forceHookContext = false): Omit<HookEn
 
   // Extract optional note from parenthetical that isn't itself just a hook size (e.g. "(for bulky yarn)")
   let note: string | undefined;
+  let parenHasMm = false;
+  let parenText = '';
+  let mainWithoutParen = line;
   const parenMatch = line.match(/\(([^)]+)\)/);
   if (parenMatch) {
     const inner = parenMatch[1].trim();
+    parenText = inner;
+    parenHasMm = /(\d+(?:\.\d+)?)\s*mm\b/i.test(inner);
     const isJustSize = /^(?:(?:us\s*)?[a-p](?:[-/\s]?\d+(?:\.\d+)?)?|\d+(?:\.\d+)?\s*mm|size\s+[a-p0-9./-]+)$/i.test(
       inner
     );
-    if (!isJustSize && inner.length >= 3 && inner.length <= 60) {
+    if (!isJustSize && inner.length >= 3 && inner.length <= 80) {
       note = inner;
+    }
+    if (parenHasMm) {
+      mainWithoutParen = line.replace(parenMatch[0], ' ');
     }
   }
 
-  // 1. Match all millimeter sizes like "4mm", "4.0 mm", "2.5mm"
-  const mmRegex = /(\d+(?:\.\d+)?)\s*mm\b/gi;
-  let match: RegExpExecArray | null;
-  while ((match = mmRegex.exec(line)) !== null) {
-    const val = parseFloat(match[1]);
-    if (Number.isFinite(val) && val >= 0.5 && val <= 25) {
-      const size = formatHookMm(val);
-      if (!seenSizes.has(size)) {
-        seenSizes.add(size);
-        found.push(note ? { size, note } : { size });
+  const collectMm = (source: string, itemNote?: string) => {
+    const mmRegex = /(\d+(?:\.\d+)?)\s*mm\b/gi;
+    let match: RegExpExecArray | null;
+    while ((match = mmRegex.exec(source)) !== null) {
+      const val = parseFloat(match[1]);
+      if (Number.isFinite(val) && val >= 0.5 && val <= 25) {
+        const size = formatHookMm(val);
+        if (!seenSizes.has(size)) {
+          seenSizes.add(size);
+          found.push(itemNote ? { size, note: itemNote } : { size });
+        }
       }
     }
+  };
+
+  // 1. Match millimeter sizes (if the parenthetical mentions an alternate hook size, attach the note specifically to it)
+  if (parenHasMm) {
+    collectMm(mainWithoutParen, undefined);
+    collectMm(parenText, note);
+  } else {
+    collectMm(line, note);
   }
 
   // 2. Fallback: US letter hook like "Size G crochet hook" or "US H-8 hook"
   if (found.length === 0) {
     const letterRegex = /\b(?:us\s+|size\s+)?([b-n])(?:[-/]\d+(?:\.\d+)?)?\s*(?:crochet\s+)?hook\b|\b(?:us|size)\s+([b-n])(?:[-/]\d+(?:\.\d+)?)?\b/gi;
+    let match: RegExpExecArray | null;
     while ((match = letterRegex.exec(line)) !== null) {
       const letter = (match[1] || match[2] || '').toLowerCase();
       const mm = US_LETTER_TO_MM[letter];
@@ -205,16 +252,18 @@ function looksLikeYarnLine(line: string, forceYarnContext = false): boolean {
   return false;
 }
 
-function parseYarnFromLine(line: string): Omit<YarnEntry, 'id'> {
+function parseYarnFromLine(line: string, url?: string): Omit<YarnEntry, 'id'> {
   const weight = detectYarnWeight(line);
   const material = detectYarnMaterial(line);
 
   // Pull parenthetical note if present (e.g. "(I used I Love this Yarn from Hobby Lobby)")
   let parenBrandNote: string | undefined;
+  let parenInner = '';
   let mainText = line;
   const parenMatch = line.match(/\(([^)]+)\)/);
   if (parenMatch) {
     const inner = parenMatch[1].trim();
+    parenInner = inner;
     const usedMatch = inner.match(/^(?:i\s+used|such\s+as|e\.?g\.?,?|like)\s+(.+?)\.?$/i);
     if (usedMatch) {
       parenBrandNote = usedMatch[1].trim();
@@ -224,9 +273,9 @@ function parseYarnFromLine(line: string): Omit<YarnEntry, 'id'> {
     mainText = line.replace(parenMatch[0], ' ').replace(/\s+/g, ' ').trim();
   }
 
-  // Extract amount/quantity if present (e.g. "Approx 180g", "50g", "2 skeins")
+  // Extract amount/quantity if present (e.g. "Approx 180g", "50g", "2 skeins", "about 50–65 yards")
   let quantity: string | undefined;
-  const qtyMatch = mainText.match(YARN_QTY_RE);
+  const qtyMatch = mainText.match(YARN_QTY_RE) ?? parenInner.match(YARN_QTY_RE);
   if (qtyMatch) {
     quantity = qtyMatch[0].replace(/\s+/g, ' ').trim();
   }
@@ -277,14 +326,23 @@ function parseYarnFromLine(line: string): Omit<YarnEntry, 'id'> {
     }
   }
 
-  // Extract clean yarn brand / line name
+  // Extract clean yarn brand / line name (keep fiber word when part of a branded line like "Caron All Day Cotton")
+  const hasBrandWithoutGenericYarn = YARN_BRAND_RE.test(withoutColor) && !/\byarns?\b/i.test(withoutColor);
   let baseName = withoutColor
     .replace(YARN_QTY_RE, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^(?:of|small\s+amount\s+of|scraps?\s+of)\s+/i, '')
-    .replace(/\b(?:super\s+bulky|super\s+chunky|worsted|aran|bulky|chunky|dk|double\s+knit(?:ting)?|sport|fingering|lace|medium|light)\s*(?:weight)?\b/gi, ' ')
-    .replace(/\b(?:100%\s*)?(?:cotton|acrylic|wool|merino|bamboo|alpaca|linen|mohair|polyester|silk)\b/gi, ' ')
+    .replace(/\b(?:super\s+bulky|super\s+chunky|worsted|aran|bulky|chunky|dk|double\s+knit(?:ting)?|sport|fingering|lace|medium|light)\s*(?:weight)?\b/gi, ' ');
+
+  if (!hasBrandWithoutGenericYarn) {
+    baseName = baseName.replace(
+      /\b(?:100%\s*)?(?:cotton|acrylic|wool|merino|bamboo|alpaca|linen|mohair|polyester|silk)\b/gi,
+      ' '
+    );
+  }
+
+  baseName = baseName
     .replace(/\b(?:weight\s*)?yarns?\b/gi, ' ')
     .replace(/\b(?:in|of|and|with|weight)\s*$/i, '')
     .replace(/^[\s:,\-–—/]+|[\s:,\-–—/.]+$/g, '')
@@ -311,6 +369,7 @@ function parseYarnFromLine(line: string): Omit<YarnEntry, 'id'> {
   if (weight) entry.weight = weight;
   if (color) entry.color = color;
   if (material) entry.material = material;
+  if (url) entry.url = url;
 
   if (!entry.name && !entry.weight && !entry.color && !entry.material) {
     entry.name = line.trim();
@@ -416,10 +475,12 @@ export function extractSuppliesFromText(rawText: string): ParsedSupplies {
   const hooks: Omit<HookEntry, 'id'>[] = [];
   const yarns: Omit<YarnEntry, 'id'>[] = [];
   const notions: string[] = [];
+  const details: string[] = [];
 
   const seenHookSizes = new Set<string>();
   const seenYarnKeys = new Set<string>();
   const seenNotions = new Set<string>();
+  const seenDetails = new Set<string>();
 
   const addHook = (entry: Omit<HookEntry, 'id'>) => {
     const key = entry.size.toLowerCase();
@@ -447,8 +508,18 @@ export function extractSuppliesFromText(rawText: string): ParsedSupplies {
     notions.push(text);
   };
 
+  const addDetail = (raw: string) => {
+    const text = raw.replace(/\s+/g, ' ').trim();
+    if (!text || text.length < 3 || text.length > 220) return;
+    const key = text.toLowerCase();
+    if (seenDetails.has(key)) return;
+    seenDetails.add(key);
+    details.push(text);
+  };
+
   const classifyCandidateLine = (rawLine: string, forceKind?: 'hook' | 'yarn' | 'notion') => {
-    const stripped = rawLine
+    const mdStripped = stripMarkdownLinks(rawLine);
+    const stripped = mdStripped.text
       .replace(/^[•▪▸▹◦‣⁃*\-–—✓✔]\s+/, '')
       .replace(/\s*\(affiliate\s+link\)\s*/gi, ' ')
       .replace(/\s+/g, ' ')
@@ -456,6 +527,12 @@ export function extractSuppliesFromText(rawText: string): ParsedSupplies {
     if (!stripped || stripped.length < 2) return;
     if (WEB_NOISE_LINE_RE.test(stripped)) return;
     if (/https?:\/\/|www\.|©|\bcopyright\b/i.test(stripped)) return;
+
+    // Inline gauge / target size / finished size metadata goes to details rather than notions
+    if (INLINE_DETAIL_META_RE.test(stripped)) {
+      addDetail(stripped);
+      return;
+    }
 
     const chunks = splitMixedSupplyLine(stripped);
     for (const chunk of chunks) {
@@ -468,7 +545,7 @@ export function extractSuppliesFromText(rawText: string): ParsedSupplies {
       }
       const yarnMeta = chunk.match(INLINE_YARN_META_RE);
       if (yarnMeta) {
-        addYarn(parseYarnFromLine(yarnMeta[1]));
+        addYarn(parseYarnFromLine(yarnMeta[1], mdStripped.firstUrl));
         continue;
       }
       const notionMeta = chunk.match(INLINE_NOTIONS_META_RE);
@@ -482,7 +559,7 @@ export function extractSuppliesFromText(rawText: string): ParsedSupplies {
         continue;
       }
       if (forceKind === 'yarn') {
-        addYarn(parseYarnFromLine(chunk));
+        addYarn(parseYarnFromLine(chunk, mdStripped.firstUrl));
         continue;
       }
       if (forceKind === 'notion') {
@@ -510,7 +587,7 @@ export function extractSuppliesFromText(rawText: string): ParsedSupplies {
 
       // 3. Yarn detection
       if (looksLikeYarnLine(chunk, false)) {
-        addYarn(parseYarnFromLine(chunk));
+        addYarn(parseYarnFromLine(chunk, mdStripped.firstUrl));
         continue;
       }
 
@@ -556,19 +633,149 @@ export function extractSuppliesFromText(rawText: string): ParsedSupplies {
     }
 
     // Outside a supplies heading (before rounds begin), still capture explicit metadata lines
-    // like "Hook: 3.5 mm | Yarn: Worsted cotton"
+    // like "Hook: 3.5 mm | Yarn: Worsted cotton" or "Target Size: 8\" x 8\""
     if (!sawAnyRound) {
       if (
         INLINE_HOOK_META_RE.test(line) ||
         INLINE_YARN_META_RE.test(line) ||
-        INLINE_NOTIONS_META_RE.test(line)
+        INLINE_NOTIONS_META_RE.test(line) ||
+        INLINE_DETAIL_META_RE.test(line)
       ) {
         classifyCandidateLine(line);
       }
     }
   }
 
-  return { hooks, yarns, notions };
+  const abbreviations = extractAbbreviationsFromText(rawText);
+
+  return {
+    hooks,
+    yarns,
+    notions,
+    ...(details.length > 0 ? { details } : {}),
+    ...(abbreviations.length > 0 ? { abbreviations } : {}),
+  };
+}
+
+const ABBREV_SECTION_HEADING_RE =
+  /^(?:[=\-*•\s]*)(?:(?:stitch\s+)?abbreviations?|stitch\s+(?:key|guide|glossary)|glossary)(?:\s*\([^)]+\))?\s*:?\s*[=\-*•\s]*$/i;
+
+const ABBREV_LINE_RE =
+  /^(?:[•▪▸▹◦‣⁃*\-–—]\s+)?([A-Za-z][A-Za-z0-9/+]{0,11}(?:\s+[A-Za-z0-9/+]{1,7}){0,2})\s*(?::|=|\s+[-–—]\s+|[-–—]\s+)\s*(.+)$/;
+
+const ABBREV_REJECT_KEY_RE =
+  /^(?:hook|hooks|yarn|yarns|gauge|tension|size|target\s+size|finished\s+size|materials?|supplies|tools|notions?|note|notes|tip|tips|warning|important|foundation(?:\s+chain)?|starting\s+chain|repeat|edging(?:\s+round)?|border(?:\s+round)?|weave\s+ends|optional\s+.+|row\s*\d+|rnd\s*\d+|round\s*\d+|r\d+)$/i;
+
+const KNOWN_CROCHET_ABBR_RE =
+  /^(?:ch|sc|dc|hdc|tr|dtr|trtr|sl\s*st|slst|ss|st|sts|sk|sp|sps|inc|dec|inv\s*dec|invdec|sc2tog|sc3tog|dc2tog|dc3tog|hdc2tog|mr|mc|blo|flo|fpdc|bpdc|fphdc|bphdc|fpsc|bpsc|fptr|bptr|fo|f\/o|pm|sm|yo|tog|rep|rs|ws|beg|prev|rem|rnd|rnds|lp|lps|cl|pc|bo|ps|fsc|fhdc|fdc|sc\s+inc|sc\s+dec)$/i;
+
+const CROCHET_MEANING_CUE_RE =
+  /\b(?:chain|single\s+crochet|double\s+crochet|half\s+double|treble|triple|slip\s+stitch|stitch|stitches|skip|space|increase|decrease|invisible|magic\s+(?:ring|circle)|back\s+loop|front\s+loop|front\s+post|back\s+post|fasten\s+off|place\s+marker|stitch\s+marker|yarn\s+over|together|repeat|right\s+side|wrong\s+side|beginning|previous|remaining|round|loop|cluster|popcorn|bobble|puff|picot|foundation)\b/i;
+
+export function isAbbreviationDefinitionLine(line: string, insideAbbrevBlock = false): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 120) return false;
+  if (ROUND_START_RE.test(trimmed)) return false;
+  const m = trimmed.match(ABBREV_LINE_RE);
+  if (!m) return false;
+  const abbr = m[1].trim();
+  const meaning = m[2].trim();
+  if (!abbr || !meaning || meaning.length > 100) return false;
+  if (ABBREV_REJECT_KEY_RE.test(abbr)) return false;
+  if (insideAbbrevBlock) {
+    // Inside an explicit Abbreviations section, accept any concise key/value pair that isn't a full sentence
+    return abbr.length <= 16 && abbr.split(/\s+/).length <= 3;
+  }
+  return KNOWN_CROCHET_ABBR_RE.test(abbr) && CROCHET_MEANING_CUE_RE.test(meaning);
+}
+
+export function extractAbbreviationsFromText(rawText: string): PatternAbbreviation[] {
+  const lines = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const results: PatternAbbreviation[] = [];
+  const seen = new Set<string>();
+
+  const add = (abbr: string, meaning: string) => {
+    const cleanAbbr = abbr.trim();
+    const cleanMeaning = meaning.trim().replace(/[.;]+$/, '').trim();
+    if (!cleanAbbr || !cleanMeaning) return;
+    const key = cleanAbbr.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({ abbr: cleanAbbr, meaning: cleanMeaning });
+  };
+
+  let inAbbrevBlock = false;
+  let blockLineCount = 0;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (inAbbrevBlock && results.length > 0) {
+        // Blank line after we've already captured abbreviations ends the block
+        inAbbrevBlock = false;
+      }
+      continue;
+    }
+
+    if (ABBREV_SECTION_HEADING_RE.test(line)) {
+      inAbbrevBlock = true;
+      blockLineCount = 0;
+      continue;
+    }
+
+    if (ROUND_START_RE.test(line)) {
+      inAbbrevBlock = false;
+      continue;
+    }
+
+    if (inAbbrevBlock) {
+      blockLineCount++;
+      if (blockLineCount > 40) {
+        inAbbrevBlock = false;
+        continue;
+      }
+      // Handle semicolon/comma-separated abbreviation lines like "ch: chain; sc: single crochet"
+      const segments = line.includes(';') ? line.split(';').map((s) => s.trim()) : [line];
+      let matchedAny = false;
+      for (const seg of segments) {
+        if (isAbbreviationDefinitionLine(seg, true)) {
+          const m = seg.match(ABBREV_LINE_RE);
+          if (m) {
+            add(m[1], m[2]);
+            matchedAny = true;
+          }
+        }
+      }
+      if (!matchedAny) {
+        inAbbrevBlock = false;
+      }
+      continue;
+    }
+
+    // Outside an explicit abbreviations heading, still recognize unambiguous standalone entries before rounds
+    if (isAbbreviationDefinitionLine(line, false)) {
+      const m = line.match(ABBREV_LINE_RE);
+      if (m) add(m[1], m[2]);
+    }
+  }
+
+  return results;
+}
+
+export function mergeAbbreviations(
+  existing: PatternAbbreviation[] | undefined,
+  extracted: PatternAbbreviation[] | undefined
+): PatternAbbreviation[] {
+  const result = (existing ?? []).map((a) => ({ ...a }));
+  if (!extracted || extracted.length === 0) return result;
+  const seen = new Set(result.map((a) => a.abbr.trim().toLowerCase()));
+  for (const item of extracted) {
+    const key = item.abbr.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push({ abbr: item.abbr.trim(), meaning: item.meaning.trim() });
+  }
+  return result;
 }
 
 /**
@@ -622,23 +829,38 @@ export function mergeExtractedYarns(
       ...(item.weight ? { weight: item.weight } : {}),
       ...(item.color ? { color: item.color } : {}),
       ...(item.material ? { material: item.material } : {}),
+      ...(item.url ? { url: item.url } : {}),
     });
   }
   return result;
 }
 
 /**
- * Appends extracted notions/materials into project notes cleanly without duplicating items.
+ * Appends extracted notions/materials and optional gauge/size details into project notes cleanly without duplicating items.
  */
-export function mergeNotionsIntoNotes(existingNotes: string | undefined, notions: string[]): string {
-  const base = (existingNotes || '').trim();
-  if (notions.length === 0) return base;
+export function mergeNotionsIntoNotes(
+  existingNotes: string | undefined,
+  notions: string[],
+  details?: string[]
+): string {
+  let result = (existingNotes || '').trim();
 
-  const lowerBase = base.toLowerCase();
+  if (details && details.length > 0) {
+    const lowerResult = result.toLowerCase();
+    const missingDetails = details.filter((d) => !lowerResult.includes(d.toLowerCase()));
+    if (missingDetails.length > 0) {
+      const detailBlock = missingDetails.join('\n');
+      result = result ? `${result}\n\n${detailBlock}` : detailBlock;
+    }
+  }
+
+  if (notions.length === 0) return result;
+
+  const lowerBase = result.toLowerCase();
   const missing = notions.filter((n) => !lowerBase.includes(n.toLowerCase()));
-  if (missing.length === 0) return base;
+  if (missing.length === 0) return result;
 
   const block = `Other materials:\n${missing.map((n) => `• ${n}`).join('\n')}`;
-  if (!base) return block;
-  return `${base}\n\n${block}`;
+  if (!result) return block;
+  return `${result}\n\n${block}`;
 }

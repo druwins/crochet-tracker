@@ -4,6 +4,7 @@ import { ModalDialog } from './ModalDialog';
 import {
   ACCENT_PALETTE,
   HOOK_SIZE_SUGGESTIONS,
+  MAX_PROJECT_TIMES_MADE,
   YARN_MATERIAL_OPTIONS,
   YARN_WEIGHT_OPTIONS,
   cleanDocumentTitle,
@@ -11,10 +12,13 @@ import {
   detectPatternKind,
   formatFileSize,
   getProjectHooks,
+  getProjectTimesMade,
   getProjectYarns,
+  isProjectInactive,
   type CrochetProject,
   type HookEntry,
   type LibraryDocument,
+  type PatternAbbreviation,
   type PatternRange,
   type YarnEntry,
 } from '../types';
@@ -54,6 +58,12 @@ export interface ProjectFormValues {
   removeExistingFile?: boolean;
   /** Optional auto-parsed sections when starting from a Library chapter/page */
   autoParsedSections?: ParsedSection[];
+  /** Optional extracted stitch abbreviations when starting from a Library chapter/page */
+  abbreviations?: PatternAbbreviation[];
+  /** Number of times this project has been made */
+  timesMade?: number;
+  /** Whether the project is marked inactive */
+  inactive?: boolean;
 }
 
 interface ProjectFormModalProps {
@@ -81,6 +91,8 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
   const [hooks, setHooks] = useState<HookEntry[]>([]);
   const [yarns, setYarns] = useState<YarnEntry[]>([]);
   const [notes, setNotes] = useState('');
+  const [timesMadeInput, setTimesMadeInput] = useState('0');
+  const [inactive, setInactive] = useState(false);
   const [accentColor, setAccentColor] = useState<string>(ACCENT_PALETTE[0].hex);
   const [partsPreset, setPartsPreset] = useState<'single' | 'amigurumi' | 'custom'>('single');
   const [customParts, setCustomParts] = useState('Head, Body, Arms x2, Legs x2');
@@ -121,6 +133,8 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
       setHooks(getProjectHooks(editingProject).map((h) => ({ ...h })));
       setYarns(getProjectYarns(editingProject).map((y) => ({ ...y })));
       setNotes(editingProject.notes || '');
+      setTimesMadeInput(String(getProjectTimesMade(editingProject)));
+      setInactive(isProjectInactive(editingProject));
       setAccentColor(editingProject.accentColor || ACCENT_PALETTE[0].hex);
       setSeededRange(editingProject.pattern.range);
       setPdfStartPageInput(
@@ -153,9 +167,13 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         autoParsedSupplies ? mergeExtractedYarns([], autoParsedSupplies.yarns) : []
       );
       setNotes(
-        autoParsedSupplies ? mergeNotionsIntoNotes('', autoParsedSupplies.notions) : ''
+        autoParsedSupplies
+          ? mergeNotionsIntoNotes('', autoParsedSupplies.notions, autoParsedSupplies.details)
+          : ''
       );
       setAccentColor(ACCENT_PALETTE[0].hex);
+      setTimesMadeInput('0');
+      setInactive(false);
       setPartsPreset('single');
       setSourceMode('library');
       setSelectedLibraryId(seedFromLibrary.doc.id);
@@ -175,6 +193,8 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
     setHooks([]);
     setYarns([]);
     setNotes('');
+    setTimesMadeInput('0');
+    setInactive(false);
     setAccentColor(ACCENT_PALETTE[0].hex);
     setPartsPreset('single');
     setCustomParts('Head, Body, Arms x2, Legs x2');
@@ -262,8 +282,15 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         weight: y.weight?.trim() || undefined,
         color: y.color?.trim() || undefined,
         material: y.material?.trim() || undefined,
+        ...(y.url ? { url: y.url } : {}),
       }))
       .filter((y) => Boolean(y.name || y.weight || y.color || y.material));
+
+    const parsedTimesMade = parseInt(timesMadeInput, 10);
+    const safeTimesMade =
+      Number.isFinite(parsedTimesMade) && parsedTimesMade > 0
+        ? Math.min(MAX_PROJECT_TIMES_MADE, parsedTimesMade)
+        : 0;
 
     setSubmitting(true);
     try {
@@ -272,6 +299,8 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         hooks: cleanedHooks,
         yarns: cleanedYarns,
         notes: notes.trim(),
+        timesMade: safeTimesMade > 0 ? safeTimesMade : undefined,
+        inactive,
         accentColor,
         partSpecs,
         libraryDocId: sourceMode === 'library' && selectedLibraryId ? selectedLibraryId : null,
@@ -280,6 +309,10 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
         removeExistingFile,
         autoParsedSections:
           !editingProject && autoImportRounds && autoParsed ? autoParsed.sections : undefined,
+        abbreviations:
+          !editingProject && autoParsedSupplies?.abbreviations
+            ? autoParsedSupplies.abbreviations
+            : undefined,
       });
       onClose();
     } finally {
@@ -758,6 +791,42 @@ export const ProjectFormModal: React.FC<ProjectFormModalProps> = ({
             onChange={(e) => setNotes(e.target.value)}
           />
         </label>
+
+        {editingProject && (
+          <div className="two-col-fields">
+            <div className="field-label">
+              <span>Project Status</span>
+              <div className="segmented-inline">
+                <button
+                  type="button"
+                  className={!inactive ? 'is-active' : ''}
+                  onClick={() => setInactive(false)}
+                >
+                  Active
+                </button>
+                <button
+                  type="button"
+                  className={inactive ? 'is-active' : ''}
+                  onClick={() => setInactive(true)}
+                >
+                  Inactive
+                </button>
+              </div>
+            </div>
+
+            <label className="field-label">
+              <span>Times Made</span>
+              <input
+                type="number"
+                min={0}
+                max={MAX_PROJECT_TIMES_MADE}
+                className="text-input"
+                value={timesMadeInput}
+                onChange={(e) => setTimesMadeInput(e.target.value)}
+              />
+            </label>
+          </div>
+        )}
 
         <div className="field-label">
           <span>Color Tag</span>

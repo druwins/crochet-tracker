@@ -1,7 +1,8 @@
-import { createId, MAX_PART_REPEATS, type RoundStep } from '../types';
+import { createId, MAX_PART_REPEATS, type RoundStep, type RowRepeatRule } from '../types';
 import {
   extractSuppliesFromText,
   hasParsedSupplies,
+  isAbbreviationDefinitionLine,
   type ParsedSupplies,
 } from './suppliesParser';
 
@@ -16,6 +17,21 @@ export interface ParsedSection {
   rounds: RoundStep[];
   /** Detected target piece count when heading/setup requests making this section multiple times (e.g. 2 legs, 6 sun rays) */
   repeatCount?: number;
+  /** Detected repeating row/round cycle within this section (e.g. Repeat Rows 2 and 3 until desired size) */
+  rowRepeat?: RowRepeatRule;
+}
+
+export type ParseConfidence = 'high' | 'review' | 'none';
+
+export type UnparsedDecision = 'ignore' | 'step' | 'note' | 'foundation';
+
+export interface UnparsedLine {
+  id: string;
+  lineNumber: number;
+  text: string;
+  sectionName: string;
+  reason: 'unrecognized-instruction' | 'unrecognized-section';
+  suggestedAction: Exclude<UnparsedDecision, 'ignore'>;
 }
 
 export interface ParseResult {
@@ -23,6 +39,10 @@ export interface ParseResult {
   sections: ParsedSection[];
   /** Extracted hooks, yarns, and notions from "You will need" / "Materials" / metadata lines */
   supplies?: ParsedSupplies;
+  /** Parser confidence: 'high' when cleanly parsed, 'review' when lines need user decisions, 'none' when no steps matched */
+  confidence: ParseConfidence;
+  /** Meaningful lines that looked like pattern content but couldn't be confidently placed */
+  unparsedLines: UnparsedLine[];
 }
 
 // Matches round/row headers like:
@@ -199,16 +219,35 @@ const COMMON_NON_PART_HEADINGS = new Set([
   'materials',
   'materials needed',
   'materials list',
+  'materials & gauge',
+  'materials and gauge',
+  'materials & tools',
+  'materials and tools',
+  'materials & supplies',
+  'materials and supplies',
+  'materials & notions',
+  'materials and notions',
+  'materials & sizing',
+  'materials and sizing',
   'you will need',
   'what you will need',
   'abbreviations',
+  'stitch abbreviations',
+  'glossary',
   'notes',
+  'pattern notes',
   'note',
   'gauge',
+  'gauge & sizing',
+  'gauge and sizing',
+  'sizing',
   'supplies',
   'supplies needed',
+  'supplies & gauge',
+  'supplies and gauge',
   'tools',
   'tools and materials',
+  'tools & materials',
   'yarn',
   'assembly',
   'finishing',
@@ -266,7 +305,115 @@ const INSTRUCTION_HEADING_REJECT_RE =
 
 // Strong cues that a line is a between-round / setup / finishing instruction rather than a stitch continuation
 const BETWEEN_ROUND_CUE_RE =
-  /^(?:(?:note|tip|warning|important|hint|reminder|attention|nb)\s*[:\-–—]|(?:change|switch)\s+(?:to|colou?r|yarn)|colou?r\s+change|fasten\s+off|finish\s+off|bind\s+off|end\s+off|f\/o\b|fo\b|invisible\s+(?:fasten\s+off|finish|join|close)|do\s+not\s+(?:fasten|cut|stuff|turn|join)|don['’]t\s+(?:fasten|cut|stuff|turn|join)|(?:start|begin|continue|keep)\s+stuffing|stuff\s+(?:the|firmly|lightly|as|now|before|head|body|arm|leg|piece|with)|(?:insert|place|attach|add)\s+(?:the\s+|your\s+)?(?:\d+\s*mm\s+)?(?:safety\s+|plastic\s+)?(?:eyes?|nose|wire|pipe\s+cleaner|cardboard|stuffing|fiberfill|marker|stitch\s+marker|arms?|legs?|ears?|tail)|embroider\b|sew\s+(?:the|together|opening|closed|shut)|close\s+(?:the\s+)?(?:opening|hole|gap|remaining|last)|(?:cut|break)\s+(?:the\s+)?yarn|leave\s+a\s+(?:long\s+)?tail|weave\s+in|flatten\s+(?:the|and|piece|opening)|fold\s+(?:the|in\s+half)|join\s+(?:the\s+)?(?:two\s+)?(?:legs?|arms?|ears?|pieces?|together)|connect\s+(?:the\s+)?(?:two\s+)?(?:legs?|arms?|pieces?)|now\s+(?:join|stuff|insert|place|attach|change|switch|sew|work|continue|we\s+will|you\s+will|flatten|fold)|from\s+(?:here|now)\s+on|stop\s+here|make\s+(?:a\s+second|another|one\s+more)|repeat\s+(?:rnds?|rounds?|rows?)\s+\d+|(?:with|in|using)\s+(?:colou?r\s+[a-z0-9]+|[a-z][a-z\s]{1,20}\s+yarn)\s*[:.]?$|sl\s*st\s+.*fasten\s+off)/i;
+  /^(?:(?:note|tip|warning|important|hint|reminder|attention|nb|repeat)\s*[:\-–—]|(?:change|switch)\s+(?:to|colou?r|yarn)|colou?r\s+change|fasten\s+off|finish\s+off|bind\s+off|end\s+off|f\/o\b|fo\b|invisible\s+(?:fasten\s+off|finish|join|close)|do\s+not\s+(?:fasten|cut|stuff|turn|join)|don['’]t\s+(?:fasten|cut|stuff|turn|join)|(?:start|begin|continue|keep)\s+stuffing|stuff\s+(?:the|firmly|lightly|as|now|before|head|body|arm|leg|piece|with)|(?:insert|place|attach|add)\s+(?:the\s+|your\s+)?(?:\d+\s*mm\s+)?(?:safety\s+|plastic\s+)?(?:eyes?|nose|wire|pipe\s+cleaner|cardboard|stuffing|fiberfill|marker|stitch\s+marker|arms?|legs?|ears?|tail)|embroider\b|sew\s+(?:the|together|opening|closed|shut)|close\s+(?:the\s+)?(?:opening|hole|gap|remaining|last)|(?:cut|break)\s+(?:the\s+)?yarn|leave\s+a\s+(?:long\s+)?tail|weave\s+in|flatten\s+(?:the|and|piece|opening)|fold\s+(?:the|in\s+half)|join\s+(?:the\s+)?(?:two\s+)?(?:legs?|arms?|ears?|pieces?|together)|connect\s+(?:the\s+)?(?:two\s+)?(?:legs?|arms?|pieces?)|now\s+(?:join|stuff|insert|place|attach|change|switch|sew|work|continue|we\s+will|you\s+will|flatten|fold)|from\s+(?:here|now)\s+on|stop\s+here|make\s+(?:a\s+second|another|one\s+more)|repeat\s+(?:rnds?|rounds?|rows?)\s+\d+|(?:with|in|using)\s+(?:colou?r\s+[a-z0-9]+|[a-z][a-z\s]{1,20}\s+yarn)\s*[:.]?$|sl\s*st\s+.*fasten\s+off)/i;
+
+// Matches row/round repeat cycle directives like:
+// "Repeat: Repeat Rows 2 and 3 until the square measures about 7.5\"–8\" tall (around 24–28 rows total), ending after a Row 3 repeat."
+// "Repeat Rows 2-3 until desired length."
+// "Repeat Rounds 3 to 5 for 10 more times."
+// "Repeat Row 2 until Row 20."
+const ROW_REPEAT_LINE_RE =
+  /^(?:repeat\s*[:\-–—]\s*)?(?:repeat|rep\.?)\s+(?:r(?:nds?|ounds?|ows?|ds?)|r)\s*\.?\s*(\d+)(?:\s*(?:and|&|through|thru|to|[-–—])\s*(?:r(?:nds?|ounds?|ows?|ds?)|r)?\s*\.?\s*(\d+))?(.*)$/i;
+
+const ROW_REPEAT_END_ON_RE =
+  /ending\s+(?:after|on|with)\s+(?:a\s+)?(?:r(?:nds?|ounds?|ows?|ds?)|r)\s*\.?\s*(\d+)\b/i;
+
+const ROW_REPEAT_TIMES_RE =
+  /^\s*(?:for\s+)?(\d+)\s+(?:more\s+)?times\b/i;
+
+const ROW_REPEAT_UNTIL_ROUND_RE =
+  /(?:until|to|through|thru)\s+(?:r(?:nds?|ounds?|ows?|ds?)|r)\s*\.?\s*(\d+)\b(?!\s*[-–—]\s*\d+)/i;
+
+const ROW_REPEAT_EXACT_TOTAL_RE =
+  /(?:until\s+(?:you\s+have\s+)?|for\s+a\s+total\s+of\s+)(\d+)\s+(?:rows?|rounds?|rnds?)\b(?!\s*[-–—]\s*\d+)/i;
+
+const FOUNDATION_EXPLICIT_LINE_RE =
+  /^(?:foundation(?:\s+(?:chain|row|round))?|starting\s+chain|base\s+chain)\s*[:\-–—]\s*.+/i;
+
+const NAMED_STEP_LINE_RE =
+  /^([A-Za-z][A-Za-z0-9\s/&'-]{1,36}):\s+(.+)$/;
+
+const NAMED_STEP_FINISHING_CUE_RE =
+  /\b(?:edging|border|loop|weave|tails?|fasten\s+off|slip\s+stitch|sl\s*st|corners?|edges?|block|sew|join|attach|sc|dc|hdc|tr|ch)\b/i;
+
+export function parseRowRepeatLine(line: string): RowRepeatRule | null {
+  const trimmed = line.trim();
+  const match = trimmed.match(ROW_REPEAT_LINE_RE);
+  if (!match) return null;
+
+  const startRound = parseInt(match[1], 10);
+  const endRound = match[2] ? parseInt(match[2], 10) : startRound;
+  const tail = (match[3] || '').trim();
+
+  if (
+    !Number.isFinite(startRound) ||
+    !Number.isFinite(endRound) ||
+    startRound < 1 ||
+    endRound < startRound ||
+    endRound - startRound > 50
+  ) {
+    return null;
+  }
+
+  let targetEndRound: number | undefined;
+  const cycleLen = endRound - startRound + 1;
+
+  const timesMatch = tail.match(ROW_REPEAT_TIMES_RE);
+  if (timesMatch) {
+    const times = parseInt(timesMatch[1], 10);
+    if (Number.isFinite(times) && times >= 1 && times <= 200) {
+      targetEndRound = endRound + times * cycleLen;
+    }
+  }
+
+  if (targetEndRound === undefined) {
+    const untilMatch = tail.match(ROW_REPEAT_UNTIL_ROUND_RE);
+    if (untilMatch) {
+      const before = tail.slice(0, untilMatch.index ?? 0);
+      if (!/\b(?:around|approx\.?|approximately|about)\s*$/i.test(before)) {
+        const val = parseInt(untilMatch[1], 10);
+        if (Number.isFinite(val) && val > endRound && val <= 999) {
+          targetEndRound = val;
+        }
+      }
+    }
+  }
+
+  if (targetEndRound === undefined) {
+    const totalMatch = tail.match(ROW_REPEAT_EXACT_TOTAL_RE);
+    if (totalMatch) {
+      const before = tail.slice(0, totalMatch.index ?? 0);
+      if (!/\b(?:around|approx\.?|approximately|about)\s*$/i.test(before)) {
+        const val = parseInt(totalMatch[1], 10);
+        if (Number.isFinite(val) && val > endRound && val <= 999) {
+          targetEndRound = val;
+        }
+      }
+    }
+  }
+
+  let endOnRound: number | undefined;
+  const endOnMatch = tail.match(ROW_REPEAT_END_ON_RE);
+  if (endOnMatch) {
+    const val = parseInt(endOnMatch[1], 10);
+    if (Number.isFinite(val) && val >= startRound && val <= endRound) {
+      endOnRound = val;
+    }
+  }
+
+  const cleanedTail = tail.replace(/^[,;:\-–—\s]+/, '').trim();
+  const note = cleanedTail
+    ? cleanedTail[0].toUpperCase() + cleanedTail.slice(1)
+    : undefined;
+
+  return {
+    startRound,
+    endRound,
+    ...(targetEndRound !== undefined ? { targetEndRound } : {}),
+    ...(endOnRound !== undefined ? { endOnRound } : {}),
+    ...(note ? { note } : {}),
+  };
+}
 
 // Prose connectors after a round reference like "Rnd 8 and Rnd 9, 6 sts apart." or "Round 12 is where..."
 const PROSE_AFTER_ROUND_REF_RE =
@@ -287,10 +434,10 @@ const COPYRIGHT_OR_URL_RE =
   /(?:©|\bcopyright\b|all\s+rights\s+reserved|https?:\/\/|www\.)/i;
 
 const PRE_ROUND_METADATA_RE =
-  /^(?:hook|hooks|yarn|yarns|gauge|tension|finished\s+size|size|measurements?|skill\s+level|difficulty|abbreviations?|materials?|supplies|tools|designed\s+by|pattern\s+by|author)\s*:/i;
+  /^(?:hook|hooks|yarn|yarns|gauge|tension|target\s+size|finished\s+size|size|measurements?|skill\s+level|difficulty|abbreviations?|materials?|supplies|tools|designed\s+by|pattern\s+by|author)\s*:/i;
 
 const PRE_SECTION_SETUP_CUE_RE =
-  /^(?:start|begin|ch\s+\d+|chain\s+\d+|make\s+a\s+(?:magic|foundation|chain)|work\s+in|using\s+|with\s+|in\s+|continue\s+from|leave\s+a\s+)/i;
+  /^(?:foundation(?:\s+(?:chain|row|round))?\s*[:\-–—]|starting\s+chain\s*[:\-–—]|base\s+chain\s*[:\-–—]|start|begin|ch\s+\d+|chain\s+\d+|make\s+a\s+(?:magic|foundation|chain)|work\s+in|using\s+|with\s+|in\s+|continue\s+from|leave\s+a\s+)/i;
 
 // Heuristic to verify standalone unpunctuated "Rnd 18" headers or bare numbered lines actually have crochet instructions
 // (excludes diagram callouts like "Rnd 18" + "11 st apart" and numbered prose like "1. Stuff firmly.")
@@ -312,6 +459,8 @@ interface PendingRound {
   prefix: string;
   start: number;
   end?: number;
+  /** Explicit display label for non-numbered named steps (e.g. "Edging Round", "Weave Ends") */
+  customLabel?: string;
   bodyLines: string[];
   sectionName: string;
   wasBareStandalone: boolean;
@@ -381,10 +530,94 @@ function toTitleCase(allCaps: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+type NonPartBlockKind = 'supplies' | 'abbreviations' | 'web-noise' | 'finishing' | 'other';
+
 type HeadingMatch =
   | { kind: 'part'; name: string; repeatCount?: number }
-  | { kind: 'non-part' }
+  | { kind: 'non-part'; blockKind: NonPartBlockKind; rawName: string }
   | null;
+
+const WEB_NOISE_HEADINGS = new Set([
+  'subscribe',
+  'sign up',
+  'email address',
+  'email',
+  'newsletter',
+  'comments',
+  'leave a reply',
+  'leave a comment',
+  'related posts',
+  'you may also like',
+  'table of contents',
+  'jump to pattern',
+  'jump to recipe',
+  'pin it',
+  'pin this',
+  'share',
+  'share this',
+  'print',
+  'print pattern',
+  'privacy policy',
+  'advertisement',
+  'sponsored',
+  'video tutorial',
+  'printable pdf',
+  'shop',
+  'search',
+  'menu',
+]);
+
+const SUPPLIES_NON_PART_HEADINGS = new Set([
+  'materials',
+  'materials needed',
+  'materials list',
+  'materials & gauge',
+  'materials and gauge',
+  'materials & tools',
+  'materials and tools',
+  'materials & supplies',
+  'materials and supplies',
+  'materials & notions',
+  'materials and notions',
+  'materials & sizing',
+  'materials and sizing',
+  'you will need',
+  'what you will need',
+  'gauge',
+  'gauge & sizing',
+  'gauge and sizing',
+  'sizing',
+  'supplies',
+  'supplies needed',
+  'supplies & gauge',
+  'supplies and gauge',
+  'tools',
+  'tools and materials',
+  'tools & materials',
+  'yarn',
+]);
+
+const ABBREV_NON_PART_HEADINGS = new Set([
+  'abbreviations',
+  'stitch abbreviations',
+  'glossary',
+  'stitch guide',
+  'stitch key',
+  'special stitches',
+]);
+
+function classifyNonPartBlockKind(rawName: string): NonPartBlockKind {
+  const lower = rawName.trim().toLowerCase().replace(/:$/, '').trim();
+  if (WEB_NOISE_HEADINGS.has(lower) || /^(?:want\s+more\s+free|join\s+(?:my|our|the)\s+newsletter|sign\s+up|subscribe)/i.test(lower)) {
+    return 'web-noise';
+  }
+  if (SUPPLIES_NON_PART_HEADINGS.has(lower)) return 'supplies';
+  if (ABBREV_NON_PART_HEADINGS.has(lower)) return 'abbreviations';
+  if (/^(?:attaching|assembling|assembly|finishing|sewing|embroidering|putting\s+together|how\s+to\s+(?:assemble|attach|sew|finish))/i.test(lower)) {
+    return 'finishing';
+  }
+  return 'other';
+}
 
 function classifyHeadingLine(line: string): HeadingMatch {
   const trimmed = line.trim();
@@ -395,7 +628,8 @@ function classifyHeadingLine(line: string): HeadingMatch {
   // Don't treat "NOTE: Use a size..." or between-round instructions ("Fasten Off", "Change color:", "Join legs:") as part headings
   if (/^(?:note|tip|warning)\s*:/i.test(trimmed)) return null;
   if (NON_PART_HEADING_PREFIX_RE.test(trimmed)) {
-    return { kind: 'non-part' };
+    const clean = trimmed.replace(/:$/, '').trim();
+    return { kind: 'non-part', blockKind: classifyNonPartBlockKind(clean), rawName: clean };
   }
   if (INSTRUCTION_HEADING_REJECT_RE.test(trimmed)) return null;
   // Don't treat bulleted assembly lines or stitch instructions as headings
@@ -420,7 +654,11 @@ function classifyHeadingLine(line: string): HeadingMatch {
       !INSTRUCTION_HEADING_REJECT_RE.test(base)
     ) {
       if (COMMON_NON_PART_HEADINGS.has(base.toLowerCase())) {
-        return { kind: 'non-part' };
+        return {
+          kind: 'non-part',
+          blockKind: classifyNonPartBlockKind(base),
+          rawName: toTitleCase(base),
+        };
       }
 
       const prettyBase = toTitleCase(base);
@@ -455,7 +693,11 @@ function classifyHeadingLine(line: string): HeadingMatch {
   const cleanName = parsedBefore.name;
   if (!cleanName || !/^[A-Z]/.test(cleanName)) return null;
   if (COMMON_NON_PART_HEADINGS.has(cleanName.toLowerCase())) {
-    return { kind: 'non-part' };
+    return {
+      kind: 'non-part',
+      blockKind: classifyNonPartBlockKind(cleanName),
+      rawName: cleanName,
+    };
   }
   if (INSTRUCTION_HEADING_REJECT_RE.test(cleanName)) return null;
 
@@ -470,9 +712,22 @@ function classifyHeadingLine(line: string): HeadingMatch {
   const hasMakeCount = Boolean(repeatCount && repeatCount > 1);
   const isTitleLike = TITLE_LIKE_HEADING_RE.test(cleanName);
 
-  // If there's a parenthetical without a repeat count and without a colon, only accept if it's a short yarn/color note
-  if (parenContent && !hasMakeCount && !endsWithColon && !/\byarn|colou?r|hook|in\s+/i.test(parenContent)) {
-    return null;
+  // If there's a parenthetical without a repeat count and without a colon, accept short yarn/color notes
+  // OR descriptive stitch/subtitle notes on a Title-Case heading (e.g. "Dishrag Pattern (Textured Ridge Stitch)")
+  // while rejecting parenthetical stitch counts like "(18)" or "(14 sc)".
+  if (parenContent && !hasMakeCount && !endsWithColon) {
+    const looksLikeStitchCountParen =
+      /^\d+\s*(?:sts?|sc|dc|hdc|tr|ch|stitches)?$/i.test(parenContent) ||
+      /\b\d+\s*(?:sc|dc|hdc|tr|ch|sts?)\b/i.test(parenContent);
+    const isShortYarnNote = /\byarn|colou?r|hook|in\s+/i.test(parenContent);
+    const isDescriptiveTitleParen =
+      isTitleLike &&
+      !looksLikeStitchCountParen &&
+      parenContent.length <= 48 &&
+      !/[.!?]$/.test(parenContent);
+    if (!isShortYarnNote && !isDescriptiveTitleParen) {
+      return null;
+    }
   }
 
   if (endsWithColon || hasMakeCount || isTitleLike) {
@@ -558,6 +813,7 @@ function isIgnoredNoteLine(line: string, isBeforeFirstRound: boolean, sawAnySect
 
   if (isBeforeFirstRound) {
     if (PRE_ROUND_METADATA_RE.test(line)) return true;
+    if (isAbbreviationDefinitionLine(line, false)) return true;
     // Before any part heading has appeared, only keep lines that clearly look like crochet setup instructions
     // (avoids pulling pattern titles / intro paragraphs into Round 1).
     if (
@@ -668,14 +924,52 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
 
   const pending: PendingRound[] = [];
   const sectionRepeats = new Map<string, number>();
+  const sectionRowRepeats = new Map<string, RowRepeatRule>();
+  const unparsedLines: UnparsedLine[] = [];
+  const seenUnparsedLineNums = new Set<number>();
   let currentSection = 'Main';
   let sawAnySection = false;
   let inNonPatternBlock = false;
+  let nonPatternBlockKind: NonPartBlockKind = 'other';
+  let nonPatternBlockName = 'Notes';
   let currentPending: PendingRound | null = null;
   let lastAcceptedInSection: PendingRound | null = null;
-  let pendingBeforeNotes: NoteLine[] = [];
+  let pendingBeforeNotes: Array<NoteLine & { lineNumber?: number }> = [];
   let sectionHasExplicitPrefix = false;
   let hadBlankLine = false;
+
+  const recordUnparsed = (
+    lineNumber: number,
+    text: string,
+    sectionName: string,
+    reason: UnparsedLine['reason']
+  ) => {
+    const cleaned = text.trim();
+    if (!cleaned || cleaned.length < 4 || seenUnparsedLineNums.has(lineNumber)) return;
+    if (
+      IGNORED_NOTE_NOISE_RE.test(cleaned) ||
+      COPYRIGHT_OR_URL_RE.test(cleaned) ||
+      PRE_ROUND_METADATA_RE.test(cleaned) ||
+      isAbbreviationDefinitionLine(cleaned, false)
+    ) {
+      return;
+    }
+    seenUnparsedLineNums.add(lineNumber);
+    const suggestedAction: UnparsedLine['suggestedAction'] =
+      FOUNDATION_EXPLICIT_LINE_RE.test(cleaned) || /^(?:make\s+a\s+)?(?:foundation\s+)?ch(?:ain)?\s+\d+/i.test(cleaned)
+        ? 'foundation'
+        : CROCHET_INSTRUCTION_RE.test(cleaned) || NAMED_STEP_LINE_RE.test(cleaned) || NAMED_STEP_FINISHING_CUE_RE.test(cleaned)
+          ? 'step'
+          : 'note';
+    unparsedLines.push({
+      id: `unparsed_${lineNumber}`,
+      lineNumber,
+      text: cleaned,
+      sectionName,
+      reason,
+      suggestedAction,
+    });
+  };
 
   const flushPending = () => {
     if (!currentPending) return;
@@ -694,6 +988,71 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
     currentPending = null;
   };
 
+  /**
+   * When a part section (e.g. "Simple Border & Finishing") contains labeled instruction steps
+   * like "Edging Round: ...", "Optional Hanging Loop: ...", "Weave Ends: ..." without numbered
+   * rows/rounds, convert them into trackable sequential steps instead of dropping the section.
+   * If a part section has leftover non-labeled text with no numbered rounds, surface those lines
+   * as unparsedLines so the user can decide how to handle them instead of silently dropping them.
+   */
+  const flushNamedStepsIfNeeded = () => {
+    if (inNonPatternBlock || lastAcceptedInSection || pendingBeforeNotes.length === 0) {
+      return;
+    }
+
+    if (sawAnySection) {
+      const steps: Array<{ label: string; bodyLines: string[] }> = [];
+      for (const entry of pendingBeforeNotes) {
+        const m = entry.text.match(NAMED_STEP_LINE_RE);
+        if (m) {
+          const label = m[1].trim();
+          const body = m[2].trim();
+          const isMetaOrAbbrev =
+            PRE_ROUND_METADATA_RE.test(entry.text) ||
+            isAbbreviationDefinitionLine(entry.text, false) ||
+            /^(?:note|notes|tip|tips|warning|important)$/i.test(label);
+          if (!isMetaOrAbbrev && body) {
+            steps.push({ label, bodyLines: [body] });
+            continue;
+          }
+        }
+        if (steps.length > 0) {
+          steps[steps.length - 1].bodyLines.push(entry.text);
+        }
+      }
+
+      if (steps.length > 0) {
+        const combinedText = steps.map((s) => `${s.label}: ${s.bodyLines.join(' ')}`).join('\n');
+        const hasActionableWork =
+          CROCHET_INSTRUCTION_RE.test(combinedText) || NAMED_STEP_FINISHING_CUE_RE.test(combinedText);
+        if (hasActionableWork) {
+          steps.forEach((step, idx) => {
+            pending.push({
+              prefix: '',
+              start: idx + 1,
+              customLabel: step.label,
+              bodyLines: step.bodyLines,
+              sectionName: currentSection,
+              wasBareStandalone: false,
+              beforeNoteLines: [],
+              afterNoteLines: [],
+            });
+          });
+          pendingBeforeNotes = [];
+          return;
+        }
+      }
+    }
+
+    // Leftover unattached lines in a section with zero parsed rounds -> surface for user review!
+    for (const entry of pendingBeforeNotes) {
+      if (entry.lineNumber !== undefined) {
+        recordUnparsed(entry.lineNumber, entry.text, currentSection, 'unrecognized-section');
+      }
+    }
+    pendingBeforeNotes = [];
+  };
+
   const getLastNoteLine = (): NoteLine | undefined => {
     if (lastAcceptedInSection && lastAcceptedInSection.afterNoteLines.length > 0) {
       return lastAcceptedInSection.afterNoteLines[lastAcceptedInSection.afterNoteLines.length - 1];
@@ -704,9 +1063,28 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
     return undefined;
   };
 
-  const recordBetweenRoundLine = (line: string) => {
-    if (inNonPatternBlock) return;
+  const recordBetweenRoundLine = (line: string, lineNumber: number) => {
+    if (inNonPatternBlock) {
+      if (
+        nonPatternBlockKind === 'finishing' &&
+        (CROCHET_INSTRUCTION_RE.test(line) ||
+          NAMED_STEP_FINISHING_CUE_RE.test(line) ||
+          BETWEEN_ROUND_CUE_RE.test(line))
+      ) {
+        recordUnparsed(lineNumber, line, nonPatternBlockName, 'unrecognized-section');
+      }
+      return;
+    }
     const isBeforeFirstRound = !lastAcceptedInSection;
+
+    if (!isBeforeFirstRound) {
+      const rowRepeat = parseRowRepeatLine(line);
+      if (rowRepeat && !sectionRowRepeats.has(currentSection)) {
+        sectionRowRepeats.set(currentSection, rowRepeat);
+        hadBlankLine = false;
+        return;
+      }
+    }
 
     const repeatFromNote = extractSectionNoteRepeatCount(
       line,
@@ -724,7 +1102,7 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
 
     if (isIgnoredNoteLine(line, isBeforeFirstRound, sawAnySection)) return;
 
-    const entry: NoteLine = { text: line, precededByBlank: hadBlankLine };
+    const entry = { text: line, precededByBlank: hadBlankLine, lineNumber };
     if (lastAcceptedInSection) {
       lastAcceptedInSection.afterNoteLines.push(entry);
     } else {
@@ -733,8 +1111,9 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
     hadBlankLine = false;
   };
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const lineNumber = lineIdx + 1;
+    const line = lines[lineIdx].trim();
     if (!line) {
       flushPending();
       hadBlankLine = true;
@@ -750,6 +1129,7 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
     const heading = classifyHeadingLine(line);
     if (heading) {
       flushPending();
+      flushNamedStepsIfNeeded();
       const rescuedBeforeNotes =
         heading.kind === 'part'
           ? rescueTrailingPreHeadingNotes(lastAcceptedInSection, currentSection, heading.name)
@@ -767,8 +1147,15 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
         sectionHasExplicitPrefix = false;
       } else {
         inNonPatternBlock = true;
+        nonPatternBlockKind = heading.blockKind;
+        nonPatternBlockName = heading.rawName;
       }
       continue;
+    }
+
+    // Explicit Foundation / Starting Chain lines exit non-pattern blocks (e.g. right after Abbreviations)
+    if (inNonPatternBlock && FOUNDATION_EXPLICIT_LINE_RE.test(line)) {
+      inNonPatternBlock = false;
     }
 
     const roundMatch = line.match(ROUND_HEADER_RE);
@@ -821,7 +1208,7 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
           hadBlankLine = false;
         } else {
           flushPending();
-          recordBetweenRoundLine(line);
+          recordBetweenRoundLine(line, lineNumber);
         }
         continue;
       }
@@ -853,12 +1240,15 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
         hadBlankLine = false;
       } else {
         flushPending();
-        recordBetweenRoundLine(line);
+        recordBetweenRoundLine(line, lineNumber);
       }
+    } else {
+      recordBetweenRoundLine(line, lineNumber);
     }
   }
 
   flushPending();
+  flushNamedStepsIfNeeded();
 
   const sectionsMap = new Map<string, RoundStep[]>();
   const allRounds: RoundStep[] = [];
@@ -909,7 +1299,7 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
       addStep({
         id: createId('rnd'),
         number: item.start,
-        label: `${item.prefix}${item.start}`,
+        label: item.customLabel ?? `${item.prefix}${item.start}`,
         instruction,
         stitchCount,
         ...(beforeNote ? { beforeNote } : {}),
@@ -918,27 +1308,144 @@ export function parseCrochetPatternText(rawText: string, options: ParseOptions =
     }
   }
 
+  const buildSection = (name: string, rounds: RoundStep[]): ParsedSection => {
+    const repeatCount = sectionRepeats.get(name);
+    const rawRowRepeat = sectionRowRepeats.get(name);
+    const validRowRepeat =
+      rawRowRepeat &&
+      rounds.some((r) => r.number === rawRowRepeat.startRound) &&
+      rounds.some((r) => r.number === rawRowRepeat.endRound)
+        ? rawRowRepeat
+        : undefined;
+
+    return {
+      name,
+      rounds,
+      ...(repeatCount && repeatCount > 1 ? { repeatCount } : {}),
+      ...(validRowRepeat ? { rowRepeat: validRowRepeat } : {}),
+    };
+  };
+
   const sections: ParsedSection[] = sawAnySection
     ? Array.from(sectionsMap.entries())
         .filter(([, rounds]) => rounds.length > 0)
-        .map(([name, rounds]) => {
-          const repeatCount = sectionRepeats.get(name);
-          return repeatCount && repeatCount > 1
-            ? { name, rounds, repeatCount }
-            : { name, rounds };
-        })
+        .map(([name, rounds]) => buildSection(name, rounds))
     : allRounds.length > 0
-      ? [
-          sectionRepeats.get('Main') && sectionRepeats.get('Main')! > 1
-            ? { name: 'Main', rounds: allRounds, repeatCount: sectionRepeats.get('Main') }
-            : { name: 'Main', rounds: allRounds },
-        ]
+      ? [buildSection('Main', allRounds)]
       : [];
 
   const extractedSupplies = extractSuppliesFromText(rawText);
+  const confidence: ParseConfidence =
+    allRounds.length === 0 ? 'none' : unparsedLines.length > 0 ? 'review' : 'high';
+
   return {
     rounds: allRounds,
     sections,
     ...(hasParsedSupplies(extractedSupplies) ? { supplies: extractedSupplies } : {}),
+    confidence,
+    unparsedLines,
   };
+}
+
+/**
+ * Applies user decisions for unparsed/ambiguous lines cleanly on top of a ParseResult.
+ */
+export function applyParseDecisions(
+  parsed: ParseResult,
+  decisions: Record<string, UnparsedDecision>
+): { rounds: RoundStep[]; sections: ParsedSection[] } {
+  const sections: ParsedSection[] = parsed.sections.map((s) => ({
+    ...s,
+    rounds: s.rounds.map((r) => ({ ...r })),
+    ...(s.rowRepeat ? { rowRepeat: { ...s.rowRepeat } } : {}),
+  }));
+
+  const findOrCreateSection = (name: string): ParsedSection => {
+    const cleanName = name.trim() || 'Main';
+    const existing = sections.find(
+      (s) => s.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (existing) return existing;
+    const created: ParsedSection = { name: cleanName, rounds: [] };
+    sections.push(created);
+    return created;
+  };
+
+  for (const item of parsed.unparsedLines) {
+    const decision = decisions[item.id] ?? 'ignore';
+    if (decision === 'ignore') continue;
+
+    if (decision === 'step') {
+      const targetSec = findOrCreateSection(item.sectionName);
+      const nextNum =
+        targetSec.rounds.length > 0
+          ? Math.max(...targetSec.rounds.map((r) => r.number)) + 1
+          : 1;
+      const cleanedText = item.text.replace(/^[•–—\-*]\s+/, '').trim();
+      const namedMatch = cleanedText.match(NAMED_STEP_LINE_RE);
+      const label = namedMatch ? namedMatch[1].trim() : `Step ${nextNum}`;
+      const rawBody = namedMatch ? namedMatch[2].trim() : cleanedText;
+      const { instruction, stitchCount } = extractStitchCount(rawBody);
+      targetSec.rounds.push({
+        id: createId('rnd'),
+        number: nextNum,
+        label,
+        instruction,
+        ...(stitchCount ? { stitchCount } : {}),
+      });
+    } else if (decision === 'foundation') {
+      const targetSec =
+        sections.find((s) => s.name.trim().toLowerCase() === item.sectionName.trim().toLowerCase()) ??
+        sections[0];
+      if (targetSec && targetSec.rounds.length > 0) {
+        const first = targetSec.rounds[0];
+        first.beforeNote = first.beforeNote
+          ? `${item.text}\n${first.beforeNote}`
+          : item.text;
+      }
+    } else if (decision === 'note') {
+      const targetSec =
+        sections.find((s) => s.name.trim().toLowerCase() === item.sectionName.trim().toLowerCase()) ??
+        sections[sections.length - 1];
+      if (targetSec && targetSec.rounds.length > 0) {
+        const last = targetSec.rounds[targetSec.rounds.length - 1];
+        last.afterNote = last.afterNote ? `${last.afterNote}\n${item.text}` : item.text;
+      }
+    }
+  }
+
+  const nonEmptySections = sections.filter((s) => s.rounds.length > 0);
+  const rounds = nonEmptySections.flatMap((s) => s.rounds);
+  return { rounds, sections: nonEmptySections };
+}
+
+/**
+ * Simple, deterministic line-to-step converter for manual entry:
+ * turns every non-empty line into a sequential Row/Round/Step without complex heuristics.
+ */
+export function convertRawLinesToSteps(
+  rawText: string,
+  prefix: 'Row ' | 'Rnd ' | 'Step ' = 'Row '
+): RoundStep[] {
+  const lines = rawText
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  return lines.map((line, idx) => {
+    const cleaned = line.replace(/^[•–—\-*]\s+/, '').trim();
+    const namedMatch = cleaned.match(NAMED_STEP_LINE_RE);
+    const label = namedMatch ? namedMatch[1].trim() : `${prefix}${idx + 1}`;
+    const rawBody = namedMatch ? namedMatch[2].trim() : cleaned;
+    const { instruction, stitchCount } = extractStitchCount(rawBody);
+    return {
+      id: createId('rnd'),
+      number: idx + 1,
+      label,
+      instruction,
+      ...(stitchCount ? { stitchCount } : {}),
+    };
+  });
 }
